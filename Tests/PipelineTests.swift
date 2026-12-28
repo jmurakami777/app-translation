@@ -76,7 +76,7 @@ final class PipelineTests: XCTestCase {
     /// The Shortcuts action itself, on a screen with fixed labels only, so it needs no language pack.
     func testShortcutActionReturnsPicture() async throws {
         let picture = UIImage(cgImage: FakeBankScreen.labelsOnly())
-        var intent = TranslateScreenIntent()
+        let intent = TranslateScreenIntent()
         intent.screenshot = IntentFile(
             data: try XCTUnwrap(picture.pngData()), filename: "screen.png", type: .png
         )

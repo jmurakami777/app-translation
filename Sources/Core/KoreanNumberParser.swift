@@ -5,8 +5,10 @@ import Foundation
 /// An amount is a row of parts with falling units: 조, 억, 만, none. Each part is a number
 /// or a row of numbers with falling units: 천, 백, 십.
 enum KoreanNumberParser {
-    enum Kind: Sendable {
+    enum Kind: Equatable, Sendable {
         case plain
+        /// "12.30" is a number or 30 December.
+        case numberOrDate(day: Int)
         case percent
         /// "2026년", its short form "26년", or a number of years.
         case year
@@ -55,7 +57,8 @@ enum KoreanNumberParser {
     // MARK: - Tokens
 
     private enum Token {
-        case number(Double, isCertain: Bool, isPercentage: Bool)
+        /// The digits behind the point and what follows the number: "%", "kg".
+        case number(Double, decimals: String, measure: String)
         case smallUnit(Double)
         case bigUnit(Double)
         case space
@@ -79,12 +82,9 @@ enum KoreanNumberParser {
         let source = NSString(string: text)
         return tokenPattern.matches(in: text).map { match -> Token in
             if let digits = match.groups[0] {
-                // "12.500원" is usually a misread "12,500원", but "3.125%" and "1.234kg" are fine.
-                let decimals = digits.split(separator: ".").dropFirst().first?.count ?? 0
-                let measure = match.groups[1] ?? ""
+                let decimals = digits.split(separator: ".").dropFirst().first.map(String.init) ?? ""
                 return .number(
-                    KoreanNumberSpelling.value(of: digits),
-                    isCertain: decimals < 3 || !measure.isEmpty, isPercentage: measure.contains("%")
+                    KoreanNumberSpelling.value(of: digits), decimals: decimals, measure: match.groups[1] ?? ""
                 )
             }
             if let unit = match.groups[2] {
@@ -149,8 +149,10 @@ enum KoreanNumberParser {
             let index = skipSpaces(in: tokens, from: end)
             guard index < tokens.count else { break }
             switch tokens[index] {
-            case .number(let number, let isSure, _):
+            case .number(let number, let decimals, let measure):
                 guard number < lastUnit else { break scan }
+                // "12.500원" is usually a misread "12,500원", but "3.125%" and "1.234kg" are fine.
+                let isSure = decimals.count < 3 || !measure.isEmpty
                 let next = skipSpaces(in: tokens, from: index + 1)
                 guard next < tokens.count, case .smallUnit(let unit) = tokens[next] else {
                     value += number
@@ -191,8 +193,13 @@ enum KoreanNumberParser {
     private static func kind(
         of reading: Reading, startingAt start: Int, after previous: Kind?, in tokens: [Token]
     ) -> Kind {
-        guard reading.end == start + 1 else { return .plain }
-        if case .number(_, _, let isPercentage) = tokens[start], isPercentage { return .percent }
+        guard reading.end == start + 1,
+              case .number(_, let decimals, let measure) = tokens[start] else { return .plain }
+        if measure.contains("%") { return .percent }
+        if measure.isEmpty, decimals.count <= 2, let day = Int(decimals), (1...31).contains(day),
+           (1..<13).contains(reading.value) {
+            return .numberOrDate(day: day)
+        }
         guard reading.end < tokens.count, case .other(let word) = tokens[reading.end] else { return .plain }
 
         switch word {

@@ -31,42 +31,41 @@ enum NumberGuard {
         switch amount.kind {
         case .hour: [amount.value, amount.value + 12, amount.value - 12]
         case .year: [amount.value, amount.value + 2000, amount.value + 1900]
-        case .plain, .percent, .month, .day, .minute: [amount.value]
+        case .plain, .numberOrDate, .percent, .month, .day, .minute: [amount.value]
         }
     }
 
     private static func isPartOfDate(_ amount: Amount) -> Bool {
         switch amount.kind {
         case .year, .month, .day: true
-        case .plain, .percent, .hour, .minute: false
+        case .plain, .numberOrDate, .percent, .hour, .minute: false
         }
     }
 
-    /// "12월 28일" and "12.28" may become "December 28", and "12시" noon.
+    /// "12월" may become "December", "12.28" "December 28" or "12/28", and "12시" noon.
     private static func isInWords(_ amount: Amount, in translation: EnglishNumbers) -> Bool {
         switch amount.kind {
         case .month:
             return translation.namesMonth(Int(amount.value))
         case .hour:
             return translation.namesNoonOrMidnight && contains(12, in: readings(of: amount))
-        case .plain:
-            guard (1..<13).contains(amount.value) else { return false }
+        case .numberOrDate(let day):
             let month = Int(amount.value)
-            let fraction = amount.value - Double(month)
-            return translation.namesMonth(month)
-                && (contains(fraction * 100, in: translation.values) || contains(fraction * 10, in: translation.values))
-        case .percent, .year, .day, .minute:
+            return (translation.namesMonth(month) || contains(Double(month), in: translation.values))
+                && contains(Double(day), in: translation.values)
+        case .plain, .percent, .year, .day, .minute:
             return false
         }
     }
 
-    /// "1인당" becomes "per person" and "10:00" becomes "10 a.m.". That is fine as long as no
-    /// other number took the place.
+    /// "1인당" becomes "per person", "100% 환급" "full refund" and "10:00" "10 a.m.". That is
+    /// fine as long as no other number took the place.
     private static func mayBeLeftOut(_ amount: Amount) -> Bool {
         switch amount.kind {
-        case .plain, .year, .month, .day: amount.value == 1
+        case .plain, .year: amount.value == 1
+        case .percent: amount.value == 100
         case .minute: amount.value == 0
-        case .percent, .hour: false
+        case .numberOrDate, .month, .day, .hour: false
         }
     }
 

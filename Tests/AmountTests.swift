@@ -45,6 +45,10 @@ final class KoreanNumberParserTests: XCTestCase {
         XCTAssertEqual(kinds("9~10시"), [.hour, .hour])
         XCTAssertEqual(kinds("11~1월"), [.month, .month])
         XCTAssertEqual(kinds("28일, 30분, 3.5 %"), [.plain, .plain, .percent])
+        XCTAssertEqual(kinds("12.30까지"), [.numberOrDate(day: 30)])
+        XCTAssertEqual(kinds("12.3 오픈"), [.numberOrDate(day: 3)])
+        XCTAssertEqual(kinds("12.40"), [.plain])
+        XCTAssertEqual(kinds("1.5억"), [.plain])
     }
 
     func testMarksDoubtfulAmounts() {
@@ -233,6 +237,20 @@ final class NumberGuardTests: XCTestCase {
             ("2026년 12월", "2026.12"),
             ("10년 만기", "Matures in 10 years"),
             ("월 3만원", "30,000 won a month"),
+            ("12.30까지", "Until December 30"),
+            ("12.30까지", "Until 12/30"),
+            ("12.05 출고", "Ships December 5"),
+            ("12.28~12.31", "12/28-12/31"),
+            ("12월 1일 결제", "December 1 payment"),
+            ("12월 1일 결제", "Payment on the first of December"),
+            ("1월 1일 휴무", "Closed January 1"),
+            ("매월 1일", "On the first of every month"),
+            ("1개월 무료", "Free for a month"),
+            ("1년 무료", "Free for a year"),
+            ("100% 환급", "Full refund"),
+            ("100% 당첨", "Everyone wins"),
+            ("평점 4.5", "Rating 4.5"),
+            ("버전 1.2.3", "Version 1.2.3"),
         ]
         for (korean, english) in pairs {
             XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
@@ -283,6 +301,16 @@ final class NumberGuardTests: XCTestCase {
             ("10:00 출발", "Departs at 10:30"),
             ("금리 1%", "Interest rate"),
             ("이체 수수료 0원", "Transfer fee"),
+            ("12.30까지", "Until December 3"),
+            ("12.30까지", "Until 12/3"),
+            ("12.3 오픈", "Opens December 30"),
+            ("12.3 오픈", "Opens November 3"),
+            ("12.05 출고", "Ships December 50"),
+            ("1월 결제", "February payment"),
+            ("1월 결제", "Payment"),
+            ("12월 1일 결제", "December payment"),
+            ("100% 환급", "10% refund"),
+            ("평점 4.5", "Rating 45"),
         ]
         for (korean, english) in pairs {
             XCTAssertTrue(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
