@@ -1,0 +1,189 @@
+import UIKit
+import XCTest
+@testable import KoLens
+
+private struct StubRecognizer: TextRecognizing {
+    let result: [TextLine]
+    func lines(in image: CGImage) async throws -> [TextLine] { result }
+}
+
+private struct StubTranslator: TextTranslating {
+    let answer: @Sendable (String) -> String?
+    func translate(_ texts: [String]) async throws -> [String?] { texts.map(answer) }
+}
+
+final class PipelineTests: XCTestCase {
+    func testScreenWithoutKoreanIsReported() async throws {
+        let line = TextLine(text: "Settings", frame: CGRect(x: 10, y: 10, width: 100, height: 30))
+        let subject = ScreenTranslator(
+            recognizer: StubRecognizer(result: [line]), translator: StubTranslator { _ in nil }
+        )
+        do {
+            _ = try await subject.translate(FakeBankScreen.image())
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? KoLensError, .noKoreanText)
+        }
+    }
+
+    func testMissingTranslationIsCountedNotHidden() async throws {
+        let lines = [
+            TextLine(text: "확인", frame: CGRect(x: 100, y: 100, width: 100, height: 40)),
+            TextLine(text: "알 수 없는 문장", frame: CGRect(x: 100, y: 400, width: 300, height: 40)),
+        ]
+        let screen = try await ScreenTranslator(
+            recognizer: StubRecognizer(result: lines), translator: StubTranslator { _ in nil }
+        ).translate(FakeBankScreen.image())
+        XCTAssertEqual(screen.blocks.map(\.translation), ["OK"])
+        XCTAssertEqual(screen.untranslatedCount, 1)
+    }
+
+    func testSystemErrorBecomesReadableMessage() async {
+        struct Broken: TextTranslating {
+            func translate(_ texts: [String]) async throws -> [String?] { throw URLError(.unknown) }
+        }
+        let line = TextLine(text: "알 수 없는 문장", frame: CGRect(x: 100, y: 400, width: 300, height: 40))
+        do {
+            _ = try await ScreenTranslator(recognizer: StubRecognizer(result: [line]), translator: Broken())
+                .translate(FakeBankScreen.image())
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? KoLensError, .translationFailed)
+        }
+    }
+
+    func testTooLongTranslationIsReported() async throws {
+        let line = TextLine(text: "알 수 없는 문장", frame: CGRect(x: 500, y: 400, width: 170, height: 40))
+        let long = String(repeating: "very long translation ", count: 20)
+        let screen = try await ScreenTranslator(
+            recognizer: StubRecognizer(result: [line]), translator: StubTranslator { _ in long }
+        ).translate(FakeBankScreen.image())
+        XCTAssertEqual(screen.shortenedCount, 1)
+    }
+
+    func testBrokenPictureIsReported() async {
+        do {
+            _ = try await ScreenTranslator().translate(Data([1, 2, 3]))
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertEqual(error as? KoLensError, .unreadableImage)
+        }
+    }
+
+    /// Real text recognition on a drawn Korean banking screen. Only the translator is
+    /// replaced, because Apple's translator does not run in the simulator.
+    func testFullScreenWithRealTextRecognition() async throws {
+        let image = FakeBankScreen.image()
+        let start = Date()
+        let screen = try await ScreenTranslator(translator: StubTranslator {
+            FakeBankScreen.dictionary[$0.filter { !$0.isWhitespace }] ?? "[untranslated]"
+        }).translate(image)
+        let seconds = Date().timeIntervalSince(start)
+
+        let report = screen.blocks.map { "\($0.source.text) => \($0.translation)\($0.needsNumberCheck ? " (!)" : "")" }
+        try save(UIImage(cgImage: image), as: "1-korean.png")
+        try save(screen.translated, as: "2-english.png")
+        try save((["seconds: \(seconds)"] + report).joined(separator: "\n"), as: "3-texts.txt")
+
+        let translations = screen.blocks.map(\.translation)
+        for expected in ["Transfer", "Home", "Transactions"] {
+            XCTAssertTrue(translations.contains(expected), "Missing \(expected) in \(report)")
+        }
+        XCTAssertEqual(screen.translated.size, CGSize(width: image.width, height: image.height))
+
+        // The finished picture must not contain readable Korean any more.
+        let result = try XCTUnwrap(screen.translated.cgImage)
+        let leftovers = try await VisionTextRecognizer().lines(in: result)
+            .map(\.text).filter(Hangul.isPresent)
+        XCTAssertTrue(leftovers.isEmpty, "Korean left in the picture: \(leftovers)")
+    }
+
+    private var outputFolder: URL? {
+        ProcessInfo.processInfo.environment["PREVIEW_DIR"].map { URL(fileURLWithPath: $0) }
+    }
+
+    private func save(_ image: UIImage, as name: String) throws {
+        guard let outputFolder else { return }
+        try XCTUnwrap(image.pngData()).write(to: outputFolder.appendingPathComponent(name))
+    }
+
+    private func save(_ text: String, as name: String) throws {
+        guard let outputFolder else { return }
+        try text.write(to: outputFolder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+}
+
+/// An invented banking app at iPhone 12 Pro size (1170 x 2532).
+enum FakeBankScreen {
+    static let dictionary = [
+        "김하늘님,안녕하세요": "Hello, Kim Haneul",
+        "이번달카드결제금액": "Card payment this month",
+        "생활비통장": "Living expenses account",
+        "1억2,000만원": "120 million won",
+        "최대3만원할인쿠폰": "Coupon: up to 3 won off",
+        "안전한금융거래를위해비밀번호를3개월마다변경해주시기바랍니다":
+            "For safe banking, please change your password every 3 months",
+    ]
+
+    static func image() -> CGImage {
+        let size = CGSize(width: 1170, height: 2532)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor(white: 0.95, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            text("9:41", 90, 60, 48, .black, .semibold)
+            text("김하늘님, 안녕하세요", 60, 220, 66, .black, .bold)
+
+            card(CGRect(x: 45, y: 380, width: 1080, height: 520), UIColor(red: 0.1, green: 0.25, blue: 0.75, alpha: 1))
+            text("생활비 통장", 100, 440, 46, .white, .medium)
+            text("1억 2,000만원", 100, 530, 84, .white, .bold)
+            button("이체", CGRect(x: 100, y: 720, width: 460, height: 120), .white, .black)
+            button("거래내역", CGRect(x: 610, y: 720, width: 460, height: 120), .white, .black)
+
+            card(CGRect(x: 45, y: 950, width: 1080, height: 420), .white)
+            text("이번 달 카드 결제 금액", 100, 1010, 46, .darkGray, .medium)
+            text("1,234,500원", 760, 1010, 46, .black, .semibold)
+            text("최대 3만원 할인 쿠폰", 100, 1130, 46, .darkGray, .medium)
+            text("받기", 980, 1130, 46, .systemBlue, .semibold)
+
+            card(CGRect(x: 45, y: 1420, width: 1080, height: 260), UIColor(red: 1, green: 0.95, blue: 0.8, alpha: 1))
+            text("안전한 금융 거래를 위해 비밀번호를 3개월마다", 100, 1470, 42, .brown, .regular)
+            text("변경해 주시기 바랍니다", 100, 1530, 42, .brown, .regular)
+
+            card(CGRect(x: 0, y: 2300, width: 1170, height: 232), .white)
+            for (index, name) in ["홈", "혜택", "결제", "알림", "전체"].enumerated() {
+                centred(name, CGRect(x: 234 * index, y: 2390, width: 234, height: 50), 36, .darkGray)
+            }
+        }
+        return image.cgImage!
+    }
+
+    private static func text(
+        _ string: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor, _ weight: UIFont.Weight
+    ) {
+        (string as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [
+            .font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color,
+        ])
+    }
+
+    private static func centred(_ string: String, _ rect: CGRect, _ size: CGFloat, _ color: UIColor) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: color,
+        ]
+        let width = (string as NSString).size(withAttributes: attributes)
+        (string as NSString).draw(
+            at: CGPoint(x: rect.midX - width.width / 2, y: rect.midY - width.height / 2), withAttributes: attributes
+        )
+    }
+
+    private static func card(_ rect: CGRect, _ color: UIColor) {
+        color.setFill()
+        UIBezierPath(roundedRect: rect, cornerRadius: 36).fill()
+    }
+
+    private static func button(_ title: String, _ rect: CGRect, _ fill: UIColor, _ color: UIColor) {
+        card(rect, fill)
+        centred(title, rect, 46, color)
+    }
+}
