@@ -4,30 +4,31 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: build
   cancel-in-progress: true
+env:
+  OUT: ${{ github.workspace }}/out
 jobs:
-  build:
+  # The two Mac jobs do not depend on each other and run at the same time.
+  app:
     runs-on: macos-26
-    timeout-minutes: 40
-    env:
-      OUT: ${{ github.workspace }}/out
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Prepare
         run: |
           mkdir -p "$OUT"
           xcodebuild -version | tee "$OUT/xcode.txt"
-          brew install xcodegen
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
       - name: Build app for iPhone (unsigned)
         run: |
           set -o pipefail
           xcodebuild -project KoLens.xcodeproj -scheme KoLens -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$OUT/build.log" | grep -E "error:|warning:|BUILD" 
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$OUT/build.log" | grep -E "error:|warning:|BUILD"
       - name: Package IPA
         run: |
           APP=build/Build/Products/Release-iphoneos/KoLens.app
@@ -35,6 +36,19 @@ jobs:
           grep -q TranslateScreenIntent -r "$APP/Metadata.appintents"
           mkdir Payload && cp -R "$APP" Payload/ && zip -qry "$OUT/KoLens.ipa" Payload
           (cd "$OUT" && shasum -a 256 KoLens.ipa | tee KoLens.ipa.sha256)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: app, path: out}
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare
+        run: |
+          mkdir -p "$OUT"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
       - name: Test in the iPhone simulator
         run: |
           set -o pipefail
@@ -45,12 +59,25 @@ jobs:
             | tee "$OUT/test.log" | grep -E "error:|Test Case|TEST|Executed"
       - name: Coverage
         if: always()
-        run: xcrun xccov view --report --only-targets result.xcresult | tee "$OUT/coverage.txt" || true
-      - name: Publish results
+        run: xcrun xccov view --report result.xcresult | tee "$OUT/coverage.txt" || true
+      - uses: actions/upload-artifact@v4
         if: always()
+        with: {name: test, path: out}
+  publish:
+    needs: [app, test]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: out, merge-multiple: true}
+      - name: Publish results
         env:
           GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ needs.app.result == 'success' && needs.test.result == 'success' && 'success' || 'failure' }}
         run: |
-          TAG="build-${{ github.run_number }}-${{ github.run_attempt }}"
-          gh release create "$TAG" "$OUT"/* --prerelease --target "$GITHUB_SHA" \
-            --title "Build ${{ github.run_number }} (${{ job.status }})" --notes "Automatic build. Status: ${{ job.status }}"
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" out/* \
+            --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+            --title "Build ${{ github.run_number }} ($STATUS)" \
+            --notes "Automatic build. App: ${{ needs.app.result }}. Tests: ${{ needs.test.result }}."
