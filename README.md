@@ -8,7 +8,7 @@ Text recognition and translation run on the iPhone (Apple Vision and Translation
 
 - iOS lets no app change the text inside another app. KoLens shows a translated **picture**; close it and tap the real button.
 - Some apps black out protected fields in screenshots. Those parts cannot be translated.
-- Plain amounts such as "1억 2,000만원", "3万5千円" or "1.2万元" are calculated exactly, everything else is machine translation and can be wrong. An orange frame means: compare this with the original screen, because the text or a number may be wrong, cut off or not translated. Always check amounts and account numbers on the original screen.
+- Plain amounts such as "1억 2,000만원", "3万5千円" or "1.2万元" are calculated exactly, everything else is machine translation and can be wrong. An orange frame means: compare this with the original screen, because the text or a number may be wrong, cut off or not translated. On very full screens, and beside icons that look like a digit, there are more of these frames than necessary. Always check amounts and account numbers on the original screen.
 - KoLens finds the language of a screen by itself, but translates only one language per screen. On a Chinese page with a few Korean lines, the Korean lines stay as they are or become nonsense in an orange frame.
 - Text written from top to bottom or at an angle stays as it is.
 - 元 is shown as "yuan" on screens in simplified characters (China) and as "NT$/HK$" in traditional ones (Taiwan, Hong Kong), because the character is the same for all three currencies.
