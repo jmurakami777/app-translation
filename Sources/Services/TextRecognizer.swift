@@ -23,9 +23,7 @@ struct VisionTextRecognizer: TextRecognizing {
         return try await request.perform(on: image).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             return TextLine(
-                // One code per syllable, as the glossary and the number reader expect.
-                text: candidate.string.precomposedStringWithCanonicalMapping
-                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                text: TextCleaner.clean(candidate.string),
                 frame: observation.boundingBox.toImageCoordinates(size, origin: .upperLeft)
             )
         }

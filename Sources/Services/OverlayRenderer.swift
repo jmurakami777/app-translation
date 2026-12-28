@@ -76,16 +76,31 @@ struct OverlayRenderer {
         _ block: TranslatedBlock, fixed: [CGRect], growing: [CGRect], canvas: CGSize, grid: PixelGrid
     ) -> Label {
         let source = block.source
-        let slot = OverlayLayout.slot(
-            for: source, avoiding: fixed, sharingWith: growing.filter { $0 != source.frame }, in: canvas
-        )
+        let others = growing.filter { $0 != source.frame }
         let colors = ColorSampler.colors(in: grid, around: source.frame)
+        let plainArea = PlainArea.span(
+            beside: source.frame, lineHeight: source.lineHeight, background: colors.background, in: grid
+        )
+        func fitted(within area: ClosedRange<CGFloat>?) -> Label {
+            let slot = OverlayLayout.slot(
+                for: source, avoiding: fixed, sharingWith: others, within: area, in: canvas
+            )
+            return makeLabel(block, in: slot, background: colors.background, textColor: colors.text)
+        }
+        let label = fitted(within: plainArea)
+        // The whole text over the edge of a button is better than a shortened one inside.
+        return label.isShortened && plainArea != nil ? fitted(within: nil) : label
+    }
 
+    private func makeLabel(
+        _ block: TranslatedBlock, in slot: OverlayLayout.Slot, background: RGB, textColor: RGB
+    ) -> Label {
+        let source = block.source
         let largest = source.lineHeight * Self.startSizeRatio
         let smallest = source.lineHeight * Self.smallestSizeRatio
         let step = (largest - smallest) / CGFloat(Self.sizeSteps)
         let sizes = (0...Self.sizeSteps).map { smallest + step * CGFloat($0) }
-        let color = UIColor(colors.text)
+        let color = UIColor(textColor)
 
         func styled(_ size: CGFloat) -> NSAttributedString {
             Self.attributed(block.translation, size: size, color: color, isCentred: slot.isCentred)
@@ -114,7 +129,7 @@ struct OverlayRenderer {
         return Label(
             text: text, textFrame: textFrame,
             patch: ink.union(source.frame).insetBy(dx: -padding, dy: -padding),
-            background: UIColor(colors.background), isShortened: isShortened,
+            background: UIColor(background), isShortened: isShortened,
             needsCheck: block.needsNumberCheck || isShortened
         )
     }

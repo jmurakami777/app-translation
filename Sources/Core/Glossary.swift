@@ -75,6 +75,10 @@ enum Glossary {
         "영수증": "Receipt", "현금영수증": "Cash receipt", "청구서": "Bill", "납부": "Pay bill",
         "납부하기": "Pay bill", "미납": "Unpaid", "포인트": "Points", "적립": "Earn points",
 
+        // Units drawn apart from their number, as in "[ 120 ] 만원"
+        "원": "won", "천원": "×1,000 won", "만원": "×10,000 won", "백만원": "×1,000,000 won",
+        "억원": "×100,000,000 won", "개": "pcs", "명": "people", "건": "items",
+
         // Shopping and delivery
         "장바구니": "Cart", "장바구니담기": "Add to cart", "담기": "Add to cart",
         "구매하기": "Buy", "바로구매": "Buy now", "주문": "Order", "주문하기": "Order",
@@ -96,7 +100,7 @@ enum Glossary {
         "왕복": "Round trip", "편도": "One way", "좌석": "Seat", "매진": "Sold out",
 
         // Status and time
-        "오늘": "Today", "어제": "Yesterday", "내일": "Tomorrow", "진행중": "In progress",
+        "오전": "AM", "오후": "PM", "오늘": "Today", "어제": "Yesterday", "내일": "Tomorrow", "진행중": "In progress",
         "대기중": "Waiting", "접수완료": "Received", "처리완료": "Processed", "종료": "Ended",
         "마감": "Closed", "영업중": "Open now", "영업종료": "Closed now", "휴무": "Day off",
         "필터": "Filter", "정렬": "Sort", "최신순": "Newest first", "인기순": "Most popular",

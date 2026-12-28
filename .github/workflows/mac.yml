@@ -17,7 +17,9 @@ jobs:
       app: ${{ steps.package.outcome }}
       tests: ${{ steps.test.outcome }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Start an iPhone 12 Pro simulator in the background
         run: |
           mkdir -p "$OUT"
@@ -53,6 +55,7 @@ jobs:
       - name: Test in the simulator
         id: test
         if: ${{ !cancelled() }}
+        timeout-minutes: 25
         run: |
           set -o pipefail
           TEST_RUNNER_PREVIEW_DIR="$OUT" xcodebuild -project KoLens.xcodeproj -scheme KoLens \
@@ -62,8 +65,8 @@ jobs:
       - name: Coverage
         if: ${{ !cancelled() }}
         run: xcrun xccov view --report result.xcresult | tee "$OUT/coverage.txt" || true
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
         with:
           name: results-${{ inputs.kind }}
           path: out
@@ -77,10 +80,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      # There is nothing to download or publish when no Mac was free.
-      - uses: actions/download-artifact@v4
+      # There is nothing to download or publish when no Mac was free. Any other failure is real.
+      - uses: actions/download-artifact@v8
         id: results
-        continue-on-error: true
+        continue-on-error: ${{ needs.mac.outputs.app == '' }}
         with:
           name: results-${{ inputs.kind }}
           path: out

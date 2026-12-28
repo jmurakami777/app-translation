@@ -7,6 +7,8 @@ import Foundation
 enum KoreanNumberParser {
     enum Kind: Sendable {
         case plain
+        /// Possibly the short form of a year: "26년".
+        case year
         case month
         case hour
     }
@@ -21,7 +23,7 @@ enum KoreanNumberParser {
 
     /// Every number in a text.
     static func amounts(in text: String) -> [Amount] {
-        let tokens = tokenise(prepare(text))
+        let tokens = tokenise(KoreanNumberSpelling.normalise(text))
         var result: [Amount] = []
         var index = 0
         while index < tokens.count {
@@ -62,23 +64,22 @@ enum KoreanNumberParser {
     private static let hundredMillion = 1e8
 
     /// A unit stands directly behind a number or another unit. After a space it only counts when
-    /// the row ends in 원. Otherwise "8조각" (8 pieces), "12/31 만료" (expires 12/31) and
-    /// "5 조회" (search) would become amounts.
+    /// the row ends in 원. Otherwise "5 조회" (search) and "2 만두" (dumplings) would be amounts.
     private static let unitPattern =
-        "(?<=[0-9조억만천백십])(?:조(?!각)|만(?![료기])|[억천백십])"
+        "(?<=[0-9조억만천백십])\(KoreanNumberSpelling.unit)"
         + "|(?<=\\s)[조억만천백십](?=[0-9,조억만천백십\\s]{0,40}원)"
     private static let tokenPattern = TextPattern(
-        "([0-9]+(?:,[0-9]{3}(?![0-9]))*(?:\\.[0-9]+)?)(?=(\\s*[%％])?)|(\(unitPattern))|(\\s+)|."
+        "(\(KoreanNumberSpelling.number))(?=(\\s*[%A-Za-z㎏㎞㎡])?)|(\(unitPattern))|(\\s+)|."
     )
 
     private static func tokenise(_ text: String) -> [Token] {
         let source = NSString(string: text)
         return tokenPattern.matches(in: text).map { match -> Token in
             if let digits = match.groups[0] {
-                let plain = digits.replacingOccurrences(of: ",", with: "")
-                let decimals = plain.split(separator: ".").dropFirst().first?.count ?? 0
-                let isPercentage = match.groups[1] != nil
-                return .number(Double(plain) ?? 0, isCertain: decimals < 3 || isPercentage)
+                // "12.500원" is usually a misread "12,500원", but "3.125%" and "1.234kg" are fine.
+                let decimals = digits.split(separator: ".").dropFirst().first?.count ?? 0
+                let isMeasure = match.groups[1] != nil
+                return .number(KoreanNumberSpelling.value(of: digits), isCertain: decimals < 3 || isMeasure)
             }
             if let unit = match.groups[2] {
                 return smallUnits[unit].map(Token.smallUnit) ?? .bigUnit(bigUnits[unit] ?? 1)
@@ -91,35 +92,6 @@ enum KoreanNumberParser {
         var index = start
         while index < tokens.count, case .space = tokens[index] { index += 1 }
         return index
-    }
-
-    // MARK: - Spelling
-
-    /// "제3조" is article 3 of some terms, not 3 trillion.
-    private static let articlePattern = TextPattern("(?<=제)(\\s?[0-9]+)\\s?조")
-    /// "12.28(월)": the weekday shows that this is a date and not a decimal number.
-    private static let shortDatePattern = TextPattern(
-        "(?<![0-9.,/])([0-9]{1,2})[./]\\s?([0-9]{1,2})\\.?(?=\\s?\\([월화수목금토일]\\))"
-    )
-    /// "만원", "이백만원": an amount in letters. It must stand alone, or "회원" would count too.
-    private static let spelledPattern = TextPattern(
-        "(?<![0-9가-힣])(?<![0-9]\\s)([일이삼사오육칠팔구]*[십백천만억][일이삼사오육칠팔구십백천만억조]*)(?=\\s*원)"
-    )
-    private static let digitNames = Dictionary(uniqueKeysWithValues: zip("일이삼사오육칠팔구", "123456789"))
-
-    private static func prepare(_ text: String) -> String {
-        let withArticles = articlePattern.replacing(in: text) { ($0.groups[0] ?? "") + " " }
-        let withDates = TextPattern.date.replacing(in: withArticles) { match in
-            let parts = match.groups.map { $0 ?? "" }
-            return "\(parts[0])년 \(parts[1])월 \(parts[2])일"
-        }
-        let withShortDates = shortDatePattern.replacing(in: withDates) { match in
-            "\(match.groups[0] ?? "")월 \(match.groups[1] ?? "")일"
-        }
-        return spelledPattern.replacing(in: withShortDates) { match in
-            let digits = String((match.groups[0] ?? "").map { digitNames[$0] ?? $0 })
-            return digits.first?.isNumber == true ? digits : "1" + digits
-        }
     }
 
     // MARK: - Reading
@@ -209,11 +181,12 @@ enum KoreanNumberParser {
         return (value, index + 1)
     }
 
-    /// "12월" is a month and "15시" an hour, but "3시간" is a plain number of hours.
+    /// "12월" is a month and "15시" an hour, but "3시간" (3 hours) is a plain number.
     private static func kind(of reading: Reading, startingAt start: Int, in tokens: [Token]) -> Kind {
         guard reading.end == start + 1, reading.end < tokens.count,
               case .other(let word) = tokens[reading.end] else { return .plain }
         if word == "월", (1...12).contains(reading.value) { return .month }
+        if word == "년", reading.value < 100 { return .year }
         guard word == "시", reading.value <= 24 else { return .plain }
         if reading.end + 1 < tokens.count, case .other("간") = tokens[reading.end + 1] { return .plain }
         return .hour

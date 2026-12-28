@@ -6,6 +6,20 @@ enum FixedTranslation {
     /// Above this a Double can no longer hold every whole number.
     private static let largestAmount = 1e15
 
+    private static let weekdays = [
+        "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
+    ]
+    private static let dateUnits = ["년": "year", "월": "month", "일": "day", "시": "hour", "분": "min"]
+    private static let weekdaysInACalendar = 3
+
+    /// All labels of one screen. A single letter needs the others around it: 월 is Monday
+    /// in a calendar and "month" behind a number.
+    static func lookup(all texts: [String]) -> [String?] {
+        let isCalendar = Set(texts).intersection(weekdays.keys).count >= weekdaysInACalendar
+        let letters = isCalendar ? dateUnits.merging(weekdays) { _, weekday in weekday } : dateUnits
+        return texts.map { lookup($0) ?? letters[$0] }
+    }
+
     static func lookup(_ text: String) -> String? {
         Glossary.lookup(text) ?? wonAmount(text)
     }

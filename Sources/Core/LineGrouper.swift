@@ -8,10 +8,12 @@ enum LineGrouper {
     private static let heightRatioRange: ClosedRange<CGFloat> = 0.8...1.25
     private static let minimumWrappedLength = 10
     private static let sentenceEnds: Set<Character> = [".", "?", "!", ":", "。"]
+    private static let calendarHeadings: Set<String> = ["일월화수목금토", "월화수목금토일"]
 
     static func group(_ lines: [TextLine]) -> [TextBlock] {
         let ordered = lines
             .filter { !$0.frame.isEmpty }
+            .flatMap(splitCalendarHeading)
             .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
 
         let paragraphs = ordered.reduce(into: [[TextLine]]()) { result, line in
@@ -25,6 +27,19 @@ enum LineGrouper {
             }
         }
         return paragraphs.map(makeBlock)
+    }
+
+    /// "일 월 화 수 목 금 토" read as one line becomes seven, so every weekday stays above its column.
+    private static func splitCalendarHeading(_ line: TextLine) -> [TextLine] {
+        let letters = line.text.filter { !$0.isWhitespace }
+        let size = line.frame.height
+        guard calendarHeadings.contains(letters), line.frame.width > size * 10 else { return [line] }
+
+        let step = (line.frame.width - size) / CGFloat(letters.count - 1)
+        return letters.enumerated().map { index, letter in
+            let x = line.frame.minX + CGFloat(index) * step
+            return TextLine(text: String(letter), frame: CGRect(x: x, y: line.frame.minY, width: size, height: size))
+        }
     }
 
     private static func continues(_ upper: TextLine, with lower: TextLine) -> Bool {

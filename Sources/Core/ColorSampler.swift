@@ -20,6 +20,11 @@ struct RGB: Equatable, Sendable {
         let values = [luminance, other.luminance].sorted()
         return (values[1] + 0.05) / (values[0] + 0.05)
     }
+
+    /// 0 for equal colours, 1 for black and white.
+    func distance(to other: RGB) -> Double {
+        max(abs(red - other.red), abs(green - other.green), abs(blue - other.blue))
+    }
 }
 
 /// Raw RGBA pixels, first row at the top.
@@ -33,6 +38,14 @@ struct PixelGrid: Sendable {
         self.width = width
         self.height = height
         self.bytes = bytes
+    }
+
+    func color(x: Int, y: Int) -> RGB {
+        let offset = (y * width + x) * 4
+        return RGB(
+            red: Double(bytes[offset]) / 255, green: Double(bytes[offset + 1]) / 255,
+            blue: Double(bytes[offset + 2]) / 255
+        )
     }
 }
 

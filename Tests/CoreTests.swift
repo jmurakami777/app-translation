@@ -38,6 +38,14 @@ final class LineGrouperTests: XCTestCase {
         XCTAssertEqual(blocks.count, 3)
     }
 
+    func testSplitsACalendarHeadingIntoColumns() {
+        let blocks = LineGrouper.group([line("일 월 화 수 목 금 토", 100, 100, 1000)])
+        XCTAssertEqual(blocks.map(\.text), ["일", "월", "화", "수", "목", "금", "토"])
+        XCTAssertEqual(blocks.first?.frame.midX, 120)
+        XCTAssertEqual(blocks.last?.frame.midX, 1080)
+        XCTAssertEqual(LineGrouper.group([line("월화수목금토일", 100, 100, 280)]).count, 1)
+    }
+
     func testDoesNotJoinAfterSentenceEnd() {
         let blocks = LineGrouper.group([
             line("비밀번호가 변경되었습니다.", 60, 100, 700), line("다시 로그인해 주세요", 60, 150, 500),
@@ -140,6 +148,37 @@ final class OverlayLayoutTests: XCTestCase {
         XCTAssertEqual(slot.frame.minX, 360)
     }
 
+    func testLoneTitleBesideAPhotoNeverGrowsLeft() {
+        let slot = OverlayLayout.slot(
+            for: block(CGRect(x: 360, y: 100, width: 200, height: 40)), avoiding: [], within: 346...985, in: canvas
+        )
+        XCTAssertFalse(slot.isCentred)
+        XCTAssertEqual(slot.frame.minX, 360)
+    }
+
+    func testTwoButtonsSideBySideStayCentred() {
+        let cancel = CGRect(x: 240, y: 100, width: 80, height: 40)
+        let confirm = CGRect(x: 680, y: 100, width: 80, height: 40)
+        let cases: [(CGRect, CGRect, ClosedRange<CGFloat>)] = [
+            (cancel, confirm, 70...490), (confirm, cancel, 510...930),
+        ]
+        for (label, other, button) in cases {
+            let slot = OverlayLayout.slot(
+                for: block(label), avoiding: [], sharingWith: [other], within: button, in: canvas
+            )
+            XCTAssertTrue(slot.isCentred)
+            XCTAssertEqual(slot.frame.midX, label.midX, accuracy: 0.01)
+            XCTAssertGreaterThanOrEqual(slot.frame.minX, button.lowerBound)
+            XCTAssertLessThanOrEqual(slot.frame.maxX, button.upperBound)
+        }
+    }
+
+    func testScreenTitleStaysCentredBetweenUnevenIcons() {
+        let title = CGRect(x: 455, y: 100, width: 90, height: 40)
+        let slot = OverlayLayout.slot(for: block(title), avoiding: [], within: 80...820, in: canvas)
+        XCTAssertTrue(slot.isCentred)
+    }
+
     func testStackedButtonsStayCentred() {
         let cancel = CGRect(x: 460, y: 200, width: 80, height: 40)
         let slot = OverlayLayout.slot(
@@ -176,6 +215,48 @@ final class OverlayLayoutTests: XCTestCase {
     func testPicksLargestFittingSize() {
         XCTAssertEqual(OverlayLayout.largestFitting([10, 20, 30]) { $0 <= 20 }, 20)
         XCTAssertEqual(OverlayLayout.largestFitting([10, 20, 30]) { _ in false }, 10)
+    }
+}
+
+final class PlainAreaTests: XCTestCase {
+    private let title = CGRect(x: 100, y: 20, width: 60, height: 20)
+
+    private func plainArea(_ gray: (_ x: Int, _ y: Int) -> Int) -> ClosedRange<CGFloat>? {
+        let bytes = (0..<60).flatMap { y in
+            (0..<300).flatMap { x -> [UInt8] in
+                let value = UInt8(gray(x, y))
+                return [value, value, value, 255]
+            }
+        }
+        return PlainArea.span(
+            beside: title, lineHeight: 20, background: .white, in: PixelGrid(width: 300, height: 60, bytes: bytes)
+        )
+    }
+
+    private func photo(_ x: Int, _ y: Int) -> Int { (x * 37 + y * 91) % 256 }
+
+    func testStopsAtAPhotoAndAnArrow() throws {
+        let span = try XCTUnwrap(plainArea { x, y in x < 80 ? photo(x, y) : (260..<264).contains(x) ? 150 : 255 })
+        XCTAssertGreaterThanOrEqual(span.lowerBound, 80)
+        XCTAssertLessThan(span.lowerBound, 90)
+        XCTAssertLessThanOrEqual(span.upperBound, 260)
+        XCTAssertGreaterThan(span.upperBound, 250)
+    }
+
+    func testStopsAtTheFaintEdgeOfAButton() throws {
+        let span = try XCTUnwrap(plainArea { x, _ in (70..<220).contains(x) ? 255 : 243 })
+        XCTAssertGreaterThanOrEqual(span.lowerBound, 70)
+        XCTAssertLessThanOrEqual(span.upperBound, 220)
+    }
+
+    func testIgnoresGradientsNoiseAndThinLines() throws {
+        let span = try XCTUnwrap(plainArea { x, y in y == 37 && x > 200 ? 100 : 255 - x / 8 - (x * 7 + y * 3) % 3 })
+        XCTAssertLessThan(span.lowerBound, 10)
+        XCTAssertGreaterThan(span.upperBound, 290)
+    }
+
+    func testTextOnAPhotoHasNoPlainArea() {
+        XCTAssertNil(plainArea(photo))
     }
 }
 

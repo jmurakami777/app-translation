@@ -145,13 +145,26 @@ final class PipelineTests: XCTestCase {
         try save((["seconds: \(seconds)"] + report).joined(separator: "\n"), as: "3-texts.txt")
 
         let translations = screen.blocks.map(\.translation)
-        for expected in ["Transfer", "Home", "Transactions", "1,234,500 won", "120,000,000 won"] {
+        for expected in [
+            "Transfer", "Home", "Transactions", "1,234,500 won", "120,000,000 won", "300,000,000,000 won",
+            "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
+        ] {
             XCTAssertTrue(translations.contains(expected), "Missing \(expected) in \(report)")
         }
+        // The number and its unit may be read apart or together; both have to come out right.
+        let isUnitClear = translations.contains("×10,000 won") || translations.contains("1,200,000 won")
+        XCTAssertTrue(isUnitClear, "Loose unit is wrong in \(report)")
         XCTAssertEqual(screen.translated.size, CGSize(width: image.width, height: image.height))
 
-        // The finished picture must not contain readable Korean any more.
+        // The long title beside the photo must not cover the photo or the arrow.
         let result = try XCTUnwrap(screen.translated.cgImage)
+        let before = try XCTUnwrap(PixelGrid(image))
+        let after = try XCTUnwrap(PixelGrid(result))
+        for (x, y) in [(155, 1275), (205, 1275), (1048, 1275)] {
+            XCTAssertEqual(after.color(x: x, y: y), before.color(x: x, y: y), "Covered at \(x), \(y)")
+        }
+
+        // The finished picture must not contain readable Korean any more.
         let leftovers = try await VisionTextRecognizer().lines(in: result)
             .map(\.text).filter(Hangul.isPresent)
         XCTAssertTrue(leftovers.isEmpty, "Korean left in the picture: \(leftovers)")
@@ -179,6 +192,7 @@ enum FakeBankScreen {
         "이번달카드결제금액": "Card payment this month",
         "생활비통장": "Living expenses account",
         "최대3만원할인쿠폰": "Coupon: up to 3 won off",
+        "신규가입이벤트": "Welcome event for new customers with double points and a gift",
         "안전한금융거래를위해비밀번호를3개월마다변경해주시기바랍니다":
             "For safe banking, please change your password every 3 months",
     ]
@@ -216,10 +230,23 @@ enum FakeBankScreen {
             text("1,234,500원", 760, 1010, 46, .black, .semibold)
             text("최대 3만원 할인 쿠폰", 100, 1130, 46, .darkGray, .medium)
             text("받기", 980, 1130, 46, .systemBlue, .semibold)
+            UIColor.orange.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 100, y: 1220, width: 110, height: 110))
+            text("신규 가입 이벤트", 240, 1245, 46, .black, .medium)
+            arrow(tip: CGPoint(x: 1050, y: 1275))
 
             card(CGRect(x: 45, y: 1420, width: 1080, height: 260), UIColor(red: 1, green: 0.95, blue: 0.8, alpha: 1))
             text("안전한 금융 거래를 위해 비밀번호를 3개월마다", 100, 1470, 42, .brown, .regular)
             text("변경해 주시기 바랍니다", 100, 1530, 42, .brown, .regular)
+
+            card(CGRect(x: 45, y: 1730, width: 1080, height: 480), .white)
+            text("120", 100, 1780, 60, .black, .semibold)
+            text("만원", 420, 1780, 46, .darkGray, .medium)
+            text("3천억원", 760, 1780, 46, .black, .semibold)
+            for (index, name) in ["일", "월", "화", "수", "목", "금", "토"].enumerated() {
+                centred(name, CGRect(x: 75 + 146 * index, y: 1920, width: 146, height: 50), 40, .darkGray)
+                centred("\(index + 10)", CGRect(x: 75 + 146 * index, y: 2020, width: 146, height: 50), 40, .black)
+            }
 
             card(CGRect(x: 0, y: 2300, width: 1170, height: 232), .white)
             for (index, name) in ["홈", "혜택", "결제", "알림", "전체"].enumerated() {
@@ -245,6 +272,16 @@ enum FakeBankScreen {
         (string as NSString).draw(
             at: CGPoint(x: rect.midX - width.width / 2, y: rect.midY - width.height / 2), withAttributes: attributes
         )
+    }
+
+    private static func arrow(tip: CGPoint) {
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: tip.x - 20, y: tip.y - 20))
+        path.addLine(to: tip)
+        path.addLine(to: CGPoint(x: tip.x - 20, y: tip.y + 20))
+        path.lineWidth = 6
+        UIColor.gray.setStroke()
+        path.stroke()
     }
 
     private static func card(_ rect: CGRect, _ color: UIColor) {

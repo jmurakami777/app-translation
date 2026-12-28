@@ -8,6 +8,8 @@ final class KoreanNumberParserTests: XCTestCase {
             ("3만5천원", [35_000]), ("2만 천원", [21_000]), ("3천5백만원", [35_000_000]), ("1,500백만원", [1_500_000_000]),
             ("2만 3만원대", [20_000, 30_000]), ("1만 50,000", [10_000, 50_000]), ("010-1234-5678", [10, 1234, 5678]),
             ("최대 만원 할인", [10_000]), ("이백만원", [2_000_000]), ("십이만원", [120_000]), ("천오백원", [1_500]),
+            ("3~5만원", [30_000, 50_000]), ("1~1.5억", [100_000_000, 150_000_000]), ("3 ~ 5천만원", [30_000_000, 50_000_000]),
+            ("500~1만원", [500, 10_000]), ("1,000~2,000원", [1_000, 2_000]), ("9~10시", [9, 10]),
             ("1억 이천만원", [120_000_000]), ("1억 천만 원", [110_000_000]), ("3 만 원", [30_000]),
         ]
         for item in cases {
@@ -18,7 +20,7 @@ final class KoreanNumberParserTests: XCTestCase {
     /// Everyday words that start with 조, 만, 천 or 백 are not units.
     func testLeavesOrdinaryWordsAlone() {
         let cases: [(text: String, values: [Double])] = [
-            ("치킨 8조각", [8]), ("제3조 제2항", [3, 2]), ("12/31 만료", [12, 31]), ("12.31만기", [12.31]),
+            ("치킨 7~8조각", [7, 8]), ("이천 원룸", []), ("제3조 제2항", [3, 2]), ("12/31 만료", [12, 31]), ("12.31만기", [12.31]),
             ("5 만점", [5]), ("2 조식 포함", [2]), ("5 조회", [5]), ("2 만두 3,000원", [2, 3_000]),
             ("3 백화점", [3]), ("만 19세 이상", [19]), ("회원 지원", []), ("병원 직원", []),
         ]
@@ -33,8 +35,10 @@ final class KoreanNumberParserTests: XCTestCase {
         }
         XCTAssertEqual(kinds("12월 28일"), [.month, .plain])
         XCTAssertEqual(kinds("2026.12.28까지"), [.plain, .month, .plain])
-        XCTAssertEqual(kinds("12.28(월) 도착"), [.month, .plain])
+        XCTAssertEqual(kinds("26.12.28"), [.year, .month, .plain])
+        XCTAssertEqual(kinds("2026.12 청구서"), [.plain, .month])
         XCTAssertEqual(kinds("12/28 (월)"), [.month, .plain])
+        XCTAssertEqual(kinds("09:00 ~ 15:30"), [.hour, .hour, .plain])
         XCTAssertEqual(kinds("15시 30분"), [.hour, .plain])
         XCTAssertEqual(kinds("3시간 이내"), [.plain])
         XCTAssertEqual(kinds("3개월"), [.plain])
@@ -44,7 +48,7 @@ final class KoreanNumberParserTests: XCTestCase {
         for text in ["매매 12억 5,000", "전세 1억5천", "12.500원"] {
             XCTAssertEqual(KoreanNumberParser.amounts(in: text).map(\.isCertain), [false], text)
         }
-        XCTAssertEqual(KoreanNumberParser.amounts(in: "연 3.125%").map(\.isCertain), [true])
+        XCTAssertEqual(KoreanNumberParser.amounts(in: "연 3.125%, 1.234kg").map(\.isCertain), [true, true])
     }
 
     /// Amounts written in every way Korean apps use, read back and compared.
@@ -67,8 +71,10 @@ final class KoreanNumberParserTests: XCTestCase {
 
     func testVeryLongTextsDoNotHang() {
         let start = Date()
-        for text in ["8", "1,", "3천", "만", "만 ", "1 ", "1 만 ", "제1조", "12.28("] {
-            _ = KoreanNumberParser.amounts(in: String(repeating: text, count: 5_000) + "원")
+        for text in ["8", "1,", "3천", "만", "만 ", "1 ", "1 만 ", "제1조", "12:", "1~", "1/", "million "] {
+            let long = String(repeating: text, count: 5_000) + "원"
+            _ = NumberGuard.isSuspicious(korean: long, english: long)
+            _ = FixedTranslation.lookup(long)
         }
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
@@ -96,22 +102,111 @@ final class FixedTranslationTests: XCTestCase {
             "1,000원 2,000원", "2만 3만원", "5백2천원", "3만", "3만원권", "최대 3만원 할인", "회원", "사원", "만원", "2호선", "원", "",
         ]
         for text in texts {
-            XCTAssertNil(FixedTranslation.lookup(text), text)
+            XCTAssertNil(FixedTranslation.wonAmount(text), text)
+        }
+    }
+
+    func testSingleLettersDependOnTheScreen() {
+        XCTAssertEqual(
+            FixedTranslation.lookup(all: ["일", "월", "화", "수", "확인", "12월"]), ["Sun", "Mon", "Tue", "Wed", "OK", nil]
+        )
+        XCTAssertEqual(FixedTranslation.lookup(all: ["년", "월", "일", "수"]), ["year", "month", "day", nil])
+    }
+
+    /// The number stands in its own box, so the unit has to say what it does.
+    func testLooseUnitsKeepTheirMeaning() {
+        let units = ["원": "won", "천원": "×1,000 won", "만원": "×10,000 won", "억원": "×100,000,000 won"]
+        for (korean, english) in units {
+            XCTAssertEqual(FixedTranslation.lookup(korean), english)
+            XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), korean)
         }
     }
 }
 
+/// Texts from Korean bank, shopping, delivery and travel apps with likely translations.
 final class NumberGuardTests: XCTestCase {
     func testAcceptsCorrectTranslations() {
-        let pairs = [
-            ("3만원 할인", "30,000 won off"), ("1억 2,000만원", "120 million won"),
-            ("1조5천억원 규모", "Worth 1.5 trillion won"), ("최대 만원 할인", "Up to 10,000 won off"),
-            ("12월 28일 도착", "Arrives December 28"), ("2026.12.28", "December 28, 2026"),
-            ("2026.12.28까지", "Until 2026.12.28"), ("오후 15시 30분", "3:30 PM"), ("낮 12시", "Noon"),
-            ("1개 남음", "Only one left"), ("1인당 5,000원", "5,000 won per person"),
-            ("12.28(월) 도착", "Arrives December 28 (Mon)"), ("12.28(월) 도착", "Arriving 12.28 (Mon)"),
-            ("연 3.125%", "3.125% per year"), ("제3조", "Article 3"), ("치킨 8조각", "8 pieces of chicken"),
-            ("비밀번호 변경", "Change password"), ("회원 전용", "Members only"),
+        let pairs: [(korean: String, english: String)] = [
+            ("1일 1회 이체한도 500만원", "Daily transfer limit 5 million won"),
+            ("1회 이체한도 1천만원", "Limit per transfer: 10 million won"),
+            ("1년 만기 정기예금", "1-year fixed deposit"),
+            ("30만원 이상 결제 시 1만원 할인", "10,000 won off payments of 300,000 won or more"),
+            ("2~3개월 무이자 할부", "2-3 months interest-free installments"),
+            ("이자율 연 3.50% (세전)", "3.50% interest per year (before tax)"),
+            ("제1금융권", "First-tier banks"),
+            ("4차 산업혁명", "Fourth Industrial Revolution"),
+            ("2배 적립", "Double points"),
+            ("리뷰 1.2만+", "12,000+ reviews"),
+            ("내일(화) 12/29 도착 보장", "Guaranteed arrival tomorrow (Tue), December 29"),
+            ("내일(화) 12/29 도착 보장", "Tomorrow (Tue) 12/29 arrival guaranteed"),
+            ("12.31까지 사용 가능", "Valid until December 31"),
+            ("12.31까지 사용 가능", "Available until 12.31"),
+            ("2026.12 청구서", "December 2026 bill"),
+            ("2026.12 청구서", "2026.12 bill"),
+            ("26.12.28 결제", "Paid on December 28, 2026"),
+            ("26.12.28 결제", "Payment 26.12.28"),
+            ("영업시간 09:00 ~ 18:00", "Opening hours 9 AM to 6 PM"),
+            ("영업시간 09:00 ~ 18:00", "Business hours 09:00 - 18:00"),
+            ("오후 3:30", "3:30 PM"),
+            ("15:30 출발", "Departs at 3:30 PM"),
+            ("00:00 이후", "After midnight"),
+            ("24시간 상담", "24-hour support"),
+            ("시가총액 426조 8,512억", "Market cap 426.8512 trillion"),
+            ("환율 1달러 = 1,385.50원", "Exchange rate 1 dollar = 1,385.50 won"),
+            ("전세 5억", "Jeonse 500 million"),
+            ("백만원 이상", "One million won or more"),
+            ("백만원 이상", "A million won or more"),
+            ("2십만원 지원", "Two hundred thousand won in support"),
+            ("1만 5천 포인트", "15,000 points"),
+            ("101동 1203호", "Building 101, Unit 1203"),
+            ("2번 출구", "Exit 2"),
+            ("3층", "3rd floor"),
+            ("코로나19", "COVID-19"),
+            ("4대보험", "Four major insurances"),
+            ("1인 1메뉴", "One menu item per person"),
+            ("100명 중 1명", "1 in 100 people"),
+            ("5만원권 3매", "3 50,000-won notes"),
+            ("12월 28일 (월) 오후 2시", "Monday, December 28, 2 PM"),
+            ("D-7", "D-7"),
+            ("잔여 1석", "1 seat left"),
+            ("3333-01-1234567 계좌", "Account 3333-01-1234567"),
+            ("고객센터 1588-1234", "Customer service 1588-1234"),
+            ("인증번호 482913", "Verification code 482913"),
+            ("3억 대출", "300 million won loan"),
+            ("수수료 1,000원", "Fee: a thousand won"),
+            ("1년 무료 이용권", "Free pass for a year"),
+            ("1월 결제", "January payment"),
+            ("3~5만원", "30,000-50,000 won"),
+            ("2~3만원대", "20,000 to 30,000 won range"),
+            ("1~2억", "100 million to 200 million won"),
+            ("500~1만원", "500 to 10,000 won"),
+            ("11:00 오픈", "Opens at 11 a.m."),
+            ("20:00 마감", "Closes at 8 PM"),
+            ("12.31까지", "Until December 31"),
+            ("12/31까지", "Until December 31"),
+            ("12/31까지", "Until 12.31"),
+            ("12.28 도착 예정", "Arriving December 28"),
+            ("12.3 오픈", "Opens December 3"),
+            ("12.28(월) 도착", "Arrives 12.28 (Mon)"),
+            ("12.28(월) 도착", "Arrives December 28 (Mon)"),
+            ("26.12.28 입금", "Deposited December 28, 2026"),
+            ("26년 12월", "December 2026"),
+            ("1만+ 구매", "10K+ purchased"),
+            ("(단위: 백만원)", "(Unit: million won)"),
+            ("1.234kg", "1.234 kg"),
+            ("3.5 버전", "Version 3.5"),
+            ("2026년 1월 5일", "January 5, 2026"),
+            ("7~8조각", "7 to 8 pieces"),
+            ("5만원 이상 구매 시 5천원 할인", "5,000 won off purchases of 50,000 won or more"),
+            ("비밀번호 변경", "Change password"),
+            ("회원 전용", "Members only"),
+            ("제3조", "Article 3"),
+            ("치킨 8조각", "8 pieces of chicken"),
+            ("연 3.125%", "3.125% per year"),
+            ("1조5천억원 규모", "Worth 1.5 trillion won"),
+            ("최대 만원 할인", "Up to 10,000 won off"),
+            ("낮 12시", "Noon"),
+            ("1개 남음", "Only one left"),
         ]
         for (korean, english) in pairs {
             XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
@@ -119,16 +214,45 @@ final class NumberGuardTests: XCTestCase {
     }
 
     func testFlagsWrongOrDoubtfulNumbers() {
-        let pairs = [
-            ("3만원 할인", "3 won off"), ("1억 2,000만원", "12 million won"), ("수수료 500원", "Fee"),
-            ("3천억원 대출", "3,000 won loan"), ("최대 만원 할인", "Up to 1,000 won off"),
-            ("300원", "3 hundred million won"), ("매매 12억 5,000", "Sale 1,200,005,000"),
-            ("12.28(월) 도착", "Arrives December 29 (Tue)"), ("12.500원", "12.500 won"),
-            ("3시간 이내", "Within 5 hours"), ("1일 이내", "Within 7 days"), ("12월 28일", "November 28"),
+        let pairs: [(korean: String, english: String)] = [
+            ("20만원 지원", "Twenty thousand won in support"),
+            ("인증번호 482913", "Verification code 482931"),
+            ("500만원 이체", "Transfer 500,000 won"),
+            ("5,000만원 한도", "Limit 5 million won"),
+            ("3억 대출", "30 million won loan"),
+            ("1만원 할인", "1,000 won off"),
+            ("1명 5만원", "5,000 won for one person"),
+            ("연 12.5% 이자", "125% interest a year"),
+            ("15시 마감", "Closes at 5 PM"),
+            ("12월 3일", "November 3"),
+            ("2개월", "3 months"),
+            ("1시 예약", "Reservation"),
+            ("3~5만원", "3 to 50,000 won"),
+            ("1~2억", "100 to 200 million won"),
+            ("수수료 5%", "Fee 0.5%"),
+            ("연 3%", "1.3% a year"),
+            ("12.28 도착 예정", "Arriving December 29"),
+            ("12.500원", "12.500 won"),
+            ("5만원 이상 구매 시 5천원 할인", "5,000 won off purchases of 5,000 won or more"),
+            ("3만원 할인", "3 won off"),
+            ("3천억원 대출", "3,000 won loan"),
+            ("최대 만원 할인", "Up to 1,000 won off"),
+            ("300원", "3 hundred million won"),
+            ("매매 12억 5,000", "Sale 1,200,005,000"),
+            ("수수료 500원", "Fee"),
+            ("1일 이내", "Within 7 days"),
+            ("12월 28일", "November 28"),
         ]
         for (korean, english) in pairs {
             XCTAssertTrue(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
         }
+    }
+}
+
+final class TextCleanerTests: XCTestCase {
+    func testPlainDigitsAndComposedSyllables() {
+        XCTAssertEqual(TextCleaner.clean(" １２，０００원（필수）"), "12,000원(필수)")
+        XCTAssertEqual(TextCleaner.clean("확인".decomposedStringWithCanonicalMapping).unicodeScalars.count, 2)
     }
 }
 

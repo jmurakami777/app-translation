@@ -71,7 +71,7 @@ struct ScreenTranslator {
 
     /// Known app labels and plain amounts are fixed; only the rest goes to the translator.
     private func translateAll(_ blocks: [TextBlock]) async throws -> [String?] {
-        let known = blocks.map { FixedTranslation.lookup($0.text) }
+        let known = FixedTranslation.lookup(all: blocks.map(\.text))
         let unknown = blocks.indices.filter { known[$0] == nil }
         let translated = try await Self.reporting(.translationFailed) {
             try await translator.translate(unknown.map { blocks[$0].text })
