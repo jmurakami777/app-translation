@@ -27,11 +27,14 @@ With a free Apple ID the app stops after 7 days. To renew it, repeat step 3 with
 
 ## Set up the double tap
 
-1. Open KoLens and download the Korean language pack.
-2. Shortcuts > + > add **Take Screenshot**, **Translate Korean Screen** (KoLens), **Quick Look**. Name it "Translate".
-3. Settings > Accessibility > Touch > Back Tap > Double Tap > "Translate".
+1. Open KoLens and tap "Download language pack". The row must change to "Korean to English is ready". If it does not, download Korean and English in Settings > Apps > Translate > Languages.
+2. Take a screenshot in a Korean app, then tap "Translate a saved screenshot" in KoLens. This tests KoLens alone.
+3. Shortcuts > + > add **Take Screenshot**, **Translate Korean Screen** (KoLens), **Quick Look**. Name it "Translate". Run it once there and choose "Always Allow" when asked.
+4. Settings > Accessibility > Touch > Back Tap > Double Tap > "Translate".
 
 If Quick Look does not suit you, use **Open Korean Screen in KoLens** in place of the last two actions.
+
+If something fails, note the step and the exact message.
 
 ## Without the app
 
