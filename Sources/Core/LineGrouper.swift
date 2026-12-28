@@ -42,7 +42,7 @@ enum LineGrouper {
               upper.frame.width >= lower.frame.width * 0.8,
               let last = upper.text.last, !sentenceEnds.contains(last) else { return false }
 
-        return Glossary.lookup(upper.text) == nil && Glossary.lookup(lower.text) == nil
+        return FixedTranslation.lookup(upper.text) == nil && FixedTranslation.lookup(lower.text) == nil
     }
 
     private static func makeBlock(_ lines: [TextLine]) -> TextBlock {

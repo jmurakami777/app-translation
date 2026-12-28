@@ -1,3 +1,5 @@
+import AppIntents
+import SwiftUI
 import UIKit
 import XCTest
 @testable import KoLens
@@ -70,6 +72,62 @@ final class PipelineTests: XCTestCase {
         }
     }
 
+    /// The Shortcuts action itself, on a screen with fixed labels only, so it needs no language pack.
+    func testShortcutActionReturnsPicture() async throws {
+        let picture = UIImage(cgImage: FakeBankScreen.labelsOnly())
+        var intent = TranslateScreenIntent()
+        intent.screenshot = IntentFile(
+            data: try XCTUnwrap(picture.pngData()), filename: "screen.png", type: .png
+        )
+        let file = try await intent.perform().value
+        let image = try XCTUnwrap(UIImage(data: XCTUnwrap(file).data)?.cgImage)
+        XCTAssertEqual(image.width, 1170)
+        let texts = try await VisionTextRecognizer().lines(in: image).map(\.text)
+        XCTAssertTrue(texts.contains("Send money"), "\(texts)")
+    }
+
+    func testLargePhotoIsReducedAndTurnedUpright() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 5000, height: 1000), format: format).image { _ in }
+        let turned = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
+        let result = try ImageLoader.cgImage(from: XCTUnwrap(turned.jpegData(compressionQuality: 0.5)))
+        XCTAssertEqual(result.height, 4096)
+        XCTAssertLessThan(result.width, result.height)
+    }
+
+    func testEveryErrorHasAMessage() {
+        let all: [KoLensError] = [
+            .unreadableImage, .readingFailed, .noKoreanText, .languagePackMissing,
+            .koreanNotSupported, .translationFailed,
+        ]
+        XCTAssertEqual(Set(all.compactMap(\.errorDescription)).count, all.count)
+    }
+
+    /// Pictures of the app's own screens, to check by eye.
+    @MainActor
+    func testAppScreensRender() async throws {
+        let screen = try await ScreenTranslator(translator: StubTranslator { _ in nil })
+            .translate(FakeBankScreen.image())
+        try await snapshot(HomeView(model: AppModel()), as: "4-home.png")
+        try await snapshot(NavigationStack { ResultView(screen: screen) }, as: "5-result.png")
+    }
+
+    @MainActor
+    private func snapshot(_ view: some View, as name: String) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .seconds(1))
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        XCTAssertGreaterThan(image.size.width, 0)
+        try save(image, as: name)
+        window.isHidden = true
+    }
+
     /// Real text recognition on a drawn Korean banking screen. Only the translator is
     /// replaced, because Apple's translator does not run in the simulator.
     func testFullScreenWithRealTextRecognition() async throws {
@@ -86,7 +144,7 @@ final class PipelineTests: XCTestCase {
         try save((["seconds: \(seconds)"] + report).joined(separator: "\n"), as: "3-texts.txt")
 
         let translations = screen.blocks.map(\.translation)
-        for expected in ["Transfer", "Home", "Transactions"] {
+        for expected in ["Transfer", "Home", "Transactions", "1,234,500 won", "120,000,000 won"] {
             XCTAssertTrue(translations.contains(expected), "Missing \(expected) in \(report)")
         }
         XCTAssertEqual(screen.translated.size, CGSize(width: image.width, height: image.height))
@@ -119,11 +177,22 @@ enum FakeBankScreen {
         "김하늘님,안녕하세요": "Hello, Kim Haneul",
         "이번달카드결제금액": "Card payment this month",
         "생활비통장": "Living expenses account",
-        "1억2,000만원": "120 million won",
         "최대3만원할인쿠폰": "Coupon: up to 3 won off",
         "안전한금융거래를위해비밀번호를3개월마다변경해주시기바랍니다":
             "For safe banking, please change your password every 3 months",
     ]
+
+    static func labelsOnly() -> CGImage {
+        let size = CGSize(width: 1170, height: 1200)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            text("송금하기", 100, 300, 60, .black, .bold)
+            text("거래내역", 100, 600, 60, .black, .bold)
+        }.cgImage!
+    }
 
     static func image() -> CGImage {
         let size = CGSize(width: 1170, height: 2532)

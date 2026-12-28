@@ -78,6 +78,30 @@ final class NumberGuardTests: XCTestCase {
     }
 }
 
+final class FixedTranslationTests: XCTestCase {
+    func testConvertsPlainAmountsExactly() {
+        XCTAssertEqual(FixedTranslation.lookup("1,234,500원"), "1,234,500 won")
+        XCTAssertEqual(FixedTranslation.lookup("1억 2,000만원"), "120,000,000 won")
+        XCTAssertEqual(FixedTranslation.lookup("1억2,000만 원"), "120,000,000 won")
+        XCTAssertEqual(FixedTranslation.lookup("3만5천원"), "35,000 won")
+        XCTAssertEqual(FixedTranslation.lookup("-12,000원"), "-12,000 won")
+        XCTAssertEqual(FixedTranslation.lookup("0원"), "0 won")
+    }
+
+    func testLeavesSentencesToTheTranslator() {
+        XCTAssertNil(FixedTranslation.lookup("최대 3만원 할인"))
+        XCTAssertNil(FixedTranslation.lookup("회원"))
+        XCTAssertNil(FixedTranslation.lookup("1,000원 2,000원"))
+        XCTAssertNil(FixedTranslation.lookup("2호선"))
+    }
+
+    func testLongDigitRowDoesNotHang() {
+        let start = Date()
+        XCTAssertNil(FixedTranslation.lookup(String(repeating: "8", count: 60)))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+    }
+}
+
 final class GlossaryTests: XCTestCase {
     func testIgnoresSpacesAndArrows() {
         XCTAssertEqual(Glossary.lookup("확인"), "OK")
