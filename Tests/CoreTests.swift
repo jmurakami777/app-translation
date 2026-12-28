@@ -13,6 +13,14 @@ final class LineGrouperTests: XCTestCase {
         ])
         XCTAssertEqual(blocks.map(\.text), ["고객님의 소중한 개인정보를 보호하기 위해 비밀번호를 변경해 주세요"])
         XCTAssertEqual(blocks[0].frame, CGRect(x: 60, y: 100, width: 900, height: 95))
+        XCTAssertEqual(blocks[0].alignment, .leading)
+    }
+
+    func testRecognisesCentredParagraph() {
+        let blocks = LineGrouper.group([
+            line("서비스 이용에 불편을 드려 죄송합니다", 100, 100, 800), line("잠시 후 이용해 주세요", 250, 150, 500),
+        ])
+        XCTAssertEqual(blocks.map(\.alignment), [.centred])
     }
 
     func testKeepsMenuItemsApart() {
@@ -140,6 +148,37 @@ final class OverlayLayoutTests: XCTestCase {
         )
         XCTAssertTrue(slot.isCentred)
         XCTAssertEqual(slot.frame.midX, 500, accuracy: 0.01)
+    }
+
+    func testShortLabelGetsRoomForAWholeWord() {
+        let slot = OverlayLayout.slot(
+            for: block(CGRect(x: 480, y: 100, width: 40, height: 40)), avoiding: [], in: canvas
+        )
+        XCTAssertGreaterThanOrEqual(slot.frame.width, 200)
+    }
+
+    func testTextNextToPhotoNeverGrowsLeft() {
+        // A photo fills x 60 to 340; title and price start at 360.
+        let price = CGRect(x: 360, y: 160, width: 150, height: 40)
+        let slot = OverlayLayout.slot(
+            for: block(CGRect(x: 360, y: 100, width: 220, height: 40)), avoiding: [], sharingWith: [price], in: canvas
+        )
+        XCTAssertFalse(slot.isCentred)
+        XCTAssertEqual(slot.frame.minX, 360)
+    }
+
+    func testTabBarLabelsStayUnderTheirIcons() {
+        let tabs = (0..<5).map { CGRect(x: 80 + 200 * CGFloat($0), y: 1900, width: 40, height: 40) }
+        let slots = tabs.map { tab in
+            OverlayLayout.slot(for: block(tab), avoiding: [], sharingWith: tabs.filter { $0 != tab }, in: canvas)
+        }
+        for (tab, slot) in zip(tabs, slots) {
+            XCTAssertTrue(slot.isCentred)
+            XCTAssertEqual(slot.frame.midX, tab.midX, accuracy: 0.01)
+        }
+        for (left, right) in zip(slots, slots.dropFirst()) {
+            XCTAssertLessThan(left.frame.maxX, right.frame.minX)
+        }
     }
 
     func testDoesNotGrowOverTextBelow() {

@@ -8,9 +8,16 @@ struct TextLine: Equatable, Sendable {
 
 /// One or more lines that are translated together.
 struct TextBlock: Equatable, Sendable {
+    enum Alignment: Sendable {
+        case leading
+        case centred
+    }
+
     let text: String
     let frame: CGRect
     let lineHeight: CGFloat
+    /// Known only when the block has several lines.
+    var alignment: Alignment?
 }
 
 /// A block with its translation, ready to draw.

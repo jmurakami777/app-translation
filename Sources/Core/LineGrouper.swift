@@ -51,7 +51,18 @@ enum LineGrouper {
         return TextBlock(
             text: lines.map(\.text).joined(separator: " "),
             frame: frame,
-            lineHeight: averageHeight
+            lineHeight: averageHeight,
+            alignment: alignment(of: lines)
         )
+    }
+
+    private static func alignment(of lines: [TextLine]) -> TextBlock.Alignment? {
+        guard lines.count > 1 else { return nil }
+        let isLeftSteadier = spread(lines.map(\.frame.minX)) <= spread(lines.map(\.frame.midX))
+        return isLeftSteadier ? .leading : .centred
+    }
+
+    private static func spread(_ values: [CGFloat]) -> CGFloat {
+        (values.max() ?? 0) - (values.min() ?? 0)
     }
 }

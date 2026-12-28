@@ -8,7 +8,7 @@ Text recognition and translation run on the iPhone (Apple Vision and Translation
 
 - iOS lets no app change the text inside another app. KoLens shows a translated **picture**; close it and tap the real button.
 - Some apps black out protected fields in screenshots. Those parts cannot be translated.
-- Machine translation makes mistakes. An orange frame means: compare this with the Korean screen, because a number may be wrong or the text is cut off or not translated. Always check amounts and account numbers on the Korean screen.
+- Plain amounts such as "1억 2,000만원" are calculated exactly, everything else is machine translation and can be wrong. An orange frame means: compare this with the Korean screen, because a number may be wrong or the text is cut off or not translated. Always check amounts and account numbers on the Korean screen.
 
 ## Requirements
 
@@ -16,13 +16,14 @@ iPhone with iOS 26 or later. The app is built on GitHub's Macs (`.github/workflo
 
 ## Install from Windows
 
-1. Install iTunes and iCloud from apple.com (not the Microsoft Store versions), then Sideloadly from sideloadly.io.
+1. If iTunes or iCloud came from the Microsoft Store, uninstall them. Install the web versions linked on [sideloadly.io](https://sideloadly.io), then install Sideloadly from the same page.
 2. Download `KoLens.ipa` from the newest release marked "success".
-3. Connect the iPhone by cable, tap Trust, open Sideloadly, drop the IPA in, enter an Apple ID, press Start. A separate Apple ID used only for this is safer than your main one.
-4. On the iPhone: Settings > General > VPN & Device Management > trust your Apple ID.
-5. Settings > Privacy & Security > Developer Mode > on, restart.
+3. Connect the iPhone by cable and tap Trust. Open Sideloadly, drop the IPA in, enter an Apple ID and press Start. A separate Apple ID used only for this is safer than your main one.
+4. On the iPhone: Settings > General > VPN & Device Management > your Apple ID > Trust.
+5. Settings > Privacy & Security > Developer Mode (near the bottom) > on > Restart. After the restart, unlock, tap Enable and enter the passcode. The switch may stay hidden until the app has been installed once.
 6. **Open your Korean bank apps now.** If one refuses to run with Developer Mode on, turn the mode off again; KoLens will not run without it.
-7. With a free Apple ID the app stops after 7 days. Repeat step 3 to renew; the shortcut stays.
+
+With a free Apple ID the app stops after 7 days. To renew it, repeat step 3 with the **same** Apple ID; the shortcut stays. Sideloadly can also renew by itself while the PC is on, the iPhone is on the same Wi-Fi (or cable) and its screen is on. A free Apple ID allows 3 such apps at a time; KoLens is one.
 
 ## Set up the double tap
 
