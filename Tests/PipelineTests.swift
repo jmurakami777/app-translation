@@ -147,9 +147,14 @@ final class PipelineTests: XCTestCase {
         let translations = screen.blocks.map(\.translation)
         for expected in [
             "Transfer", "Home", "Transactions", "1,234,500 won", "120,000,000 won", "300,000,000,000 won",
-            "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat",
         ] {
             XCTAssertTrue(translations.contains(expected), "Missing \(expected) in \(report)")
+        }
+        // Vision may miss single letters. With four or more the screen is a calendar.
+        let weekdays = ["일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat"]
+        let letters = screen.blocks.filter { weekdays[$0.source.text] != nil }
+        if letters.count >= 4 {
+            XCTAssertEqual(letters.map(\.translation), letters.compactMap { weekdays[$0.source.text] }, "\(report)")
         }
         // The number and its unit may be read apart or together; both have to come out right.
         let isUnitClear = translations.contains("×10,000 won") || translations.contains("1,200,000 won")

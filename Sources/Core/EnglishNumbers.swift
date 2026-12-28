@@ -5,11 +5,14 @@ struct EnglishNumbers {
     let values: [Double]
     /// "12.28" can be December 28, so its parts are kept as well.
     let dateParts: [Double]
-    private let words: Set<String>
+    let namesNoonOrMidnight: Bool
+    private let capitalisedWords: Set<String>
 
     init(in text: String) {
         let lowered = text.lowercased()
-        words = Set(lowered.split { !$0.isLetter }.map(String.init))
+        let words = text.split { !$0.isLetter }
+        capitalisedWords = Set(words.filter { $0.first?.isUppercase == true }.map { $0.lowercased() })
+        namesNoonOrMidnight = words.contains { ["noon", "midnight"].contains($0.lowercased()) }
         dateParts = Self.dottedPattern.matches(in: lowered)
             .flatMap(\.groups)
             .compactMap { part in part.flatMap { Double($0) } }
@@ -21,20 +24,19 @@ struct EnglishNumbers {
             let word = match.groups[0] ?? ""
             return Self.numberWords[word].map(String.init) ?? word
         }
-        values = Self.numberPattern.matches(in: digits).map { match in
-            // "million won" alone, as in a table heading, is 1 million.
+        values = Self.numberPattern.matches(in: digits).flatMap { match -> [Double] in
+            // "A hundred thousand" and the table heading "million won" have no digit.
             let number = match.groups[0].map(KoreanNumberSpelling.value) ?? 1
-            let factors = (match.groups[1] ?? match.groups[2] ?? "").split { !$0.isLetter }
-            return factors.compactMap { Self.units[String($0)] }.reduce(number, *)
+            let factors = (match.groups[1] ?? match.groups[2] ?? "").split { !$0.isLetter }.map(String.init)
+            let value = factors.compactMap { Self.units[$0] }.reduce(number, *)
+            // "4K" is 4,000 or a screen size.
+            return factors.contains("k") ? [number, value] : [value]
         }
     }
 
+    /// "May 28", but not "you may".
     func namesMonth(_ month: Int) -> Bool {
-        !words.isDisjoint(with: Self.monthNames[month - 1])
-    }
-
-    var namesNoonOrMidnight: Bool {
-        !words.isDisjoint(with: ["noon", "midnight"])
+        !capitalisedWords.isDisjoint(with: Self.monthNames[month - 1])
     }
 
     private static let units: [String: Double] = [
@@ -56,6 +58,7 @@ struct EnglishNumbers {
     private static let dottedPattern = TextPattern("(?<![0-9.,])([0-9]{4}|[0-9]{1,2})\\.([0-9]{1,2})(?![0-9.])")
     private static let unitNames = "hundred|thousand|million|billion|trillion"
     private static let numberPattern = TextPattern(
-        "(\(KoreanNumberSpelling.number))((?:[\\s-]*(?:\(unitNames)|k)\\b)*)|\\b(\(unitNames))\\b"
+        "(\(KoreanNumberSpelling.number))((?:[\\s-]*(?:\(unitNames)|k)\\b)*)"
+            + "|\\b((?:\(unitNames))(?:[\\s-]+(?:\(unitNames)))*)\\b"
     )
 }

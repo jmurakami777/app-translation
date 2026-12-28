@@ -10,7 +10,8 @@ enum FixedTranslation {
         "일": "Sun", "월": "Mon", "화": "Tue", "수": "Wed", "목": "Thu", "금": "Fri", "토": "Sat",
     ]
     private static let dateUnits = ["년": "year", "월": "month", "일": "day", "시": "hour", "분": "min"]
-    private static let weekdaysInACalendar = 3
+    /// "년 월 일" of a date picker already has two of the letters.
+    private static let weekdaysInACalendar = 4
 
     /// All labels of one screen. A single letter needs the others around it: 월 is Monday
     /// in a calendar and "month" behind a number.

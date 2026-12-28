@@ -39,24 +39,23 @@ enum KoreanNumberSpelling {
     }
     private static let slashDatePattern = TextPattern("(?<![0-9.,/])([0-9]{1,2})/([0-9]{1,2})(?![0-9/])")
 
-    /// "3~5만원" means 3만 to 5만, but "500~1만원" starts at 500.
+    /// "3~5만원" means 3만 to 5만 and "9~10시" 9시 to 10시, but "500~1만원" starts at 500.
     private static func ranges(_ text: String) -> String {
         rangePattern.replacing(in: text) { match in
             let parts = match.groups.map { $0 ?? "" }
-            let isShared = value(of: parts[0]) <= value(of: parts[2])
-            return parts[0] + (isShared ? parts[3] : "") + parts[1]
+            let unit = parts[3].trimmingCharacters(in: .whitespaces)
+            let isShared = ["시", "월"].contains(unit) || value(of: parts[0]) <= value(of: parts[2])
+            return parts[0] + (isShared ? unit : "") + parts[1]
         }
     }
     private static let rangePattern = TextPattern(
-        "(?<![0-9.,])(\(number))(\\s*[~∼〜–-]\\s*)(?=(\(number))(\(unit)+))"
+        "(?<![0-9.,])(\(number))(\\s*[~∼〜–-]\\s*)"
+            + "(?=(\(number))(\(unit)+|시(?!간)|월|\\s[조억만천백십]+(?=\\s?원)))"
     )
 
-    /// "09:00" and "15:30". Nobody translates the empty minutes, so they are left out.
+    /// "15:30"
     private static func times(_ text: String) -> String {
-        timePattern.replacing(in: text) { match in
-            let minutes = match.groups[1] ?? ""
-            return "\(match.groups[0] ?? "")시" + (minutes == "00" ? "" : " \(minutes)분")
-        }
+        timePattern.replacing(in: text) { "\($0.groups[0] ?? "")시 \($0.groups[1] ?? "")분" }
     }
     private static let timePattern = TextPattern("(?<![0-9:])([0-9]{1,2}):([0-9]{2})(?![0-9])")
 

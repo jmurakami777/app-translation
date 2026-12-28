@@ -7,10 +7,13 @@ import Foundation
 enum KoreanNumberParser {
     enum Kind: Sendable {
         case plain
-        /// Possibly the short form of a year: "26년".
+        case percent
+        /// "2026년", its short form "26년", or a number of years.
         case year
         case month
+        case day
         case hour
+        case minute
     }
 
     struct Amount: Equatable, Sendable {
@@ -33,7 +36,7 @@ enum KoreanNumberParser {
             }
             result.append(Amount(
                 value: reading.value, isCertain: reading.isCertain,
-                kind: kind(of: reading, startingAt: index, in: tokens)
+                kind: kind(of: reading, startingAt: index, after: result.last?.kind, in: tokens)
             ))
             index = reading.end
         }
@@ -52,7 +55,7 @@ enum KoreanNumberParser {
     // MARK: - Tokens
 
     private enum Token {
-        case number(Double, isCertain: Bool)
+        case number(Double, isCertain: Bool, isPercentage: Bool)
         case smallUnit(Double)
         case bigUnit(Double)
         case space
@@ -78,8 +81,11 @@ enum KoreanNumberParser {
             if let digits = match.groups[0] {
                 // "12.500원" is usually a misread "12,500원", but "3.125%" and "1.234kg" are fine.
                 let decimals = digits.split(separator: ".").dropFirst().first?.count ?? 0
-                let isMeasure = match.groups[1] != nil
-                return .number(KoreanNumberSpelling.value(of: digits), isCertain: decimals < 3 || isMeasure)
+                let measure = match.groups[1] ?? ""
+                return .number(
+                    KoreanNumberSpelling.value(of: digits),
+                    isCertain: decimals < 3 || !measure.isEmpty, isPercentage: measure.contains("%")
+                )
             }
             if let unit = match.groups[2] {
                 return smallUnits[unit].map(Token.smallUnit) ?? .bigUnit(bigUnits[unit] ?? 1)
@@ -143,7 +149,7 @@ enum KoreanNumberParser {
             let index = skipSpaces(in: tokens, from: end)
             guard index < tokens.count else { break }
             switch tokens[index] {
-            case .number(let number, let isSure):
+            case .number(let number, let isSure, _):
                 guard number < lastUnit else { break scan }
                 let next = skipSpaces(in: tokens, from: index + 1)
                 guard next < tokens.count, case .smallUnit(let unit) = tokens[next] else {
@@ -182,13 +188,22 @@ enum KoreanNumberParser {
     }
 
     /// "12월" is a month and "15시" an hour, but "3시간" (3 hours) is a plain number.
-    private static func kind(of reading: Reading, startingAt start: Int, in tokens: [Token]) -> Kind {
-        guard reading.end == start + 1, reading.end < tokens.count,
-              case .other(let word) = tokens[reading.end] else { return .plain }
-        if word == "월", (1...12).contains(reading.value) { return .month }
-        if word == "년", reading.value < 100 { return .year }
-        guard word == "시", reading.value <= 24 else { return .plain }
-        if reading.end + 1 < tokens.count, case .other("간") = tokens[reading.end + 1] { return .plain }
-        return .hour
+    private static func kind(
+        of reading: Reading, startingAt start: Int, after previous: Kind?, in tokens: [Token]
+    ) -> Kind {
+        guard reading.end == start + 1 else { return .plain }
+        if case .number(_, _, let isPercentage) = tokens[start], isPercentage { return .percent }
+        guard reading.end < tokens.count, case .other(let word) = tokens[reading.end] else { return .plain }
+
+        switch word {
+        case "년" where reading.value < 100 || (1900...2100).contains(reading.value): return .year
+        case "월" where (1...12).contains(reading.value): return .month
+        case "일" where previous == .month: return .day
+        case "분" where previous == .hour: return .minute
+        case "시" where reading.value <= 24:
+            if reading.end + 1 < tokens.count, case .other("간") = tokens[reading.end + 1] { return .plain }
+            return .hour
+        default: return .plain
+        }
     }
 }

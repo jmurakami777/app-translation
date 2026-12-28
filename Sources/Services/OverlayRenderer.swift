@@ -88,8 +88,10 @@ struct OverlayRenderer {
             return makeLabel(block, in: slot, background: colors.background, textColor: colors.text)
         }
         let label = fitted(within: plainArea)
+        guard label.isShortened, plainArea != nil else { return label }
         // The whole text over the edge of a button is better than a shortened one inside.
-        return label.isShortened && plainArea != nil ? fitted(within: nil) : label
+        let wider = fitted(within: nil)
+        return wider.isShortened ? label : wider
     }
 
     private func makeLabel(

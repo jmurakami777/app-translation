@@ -9,7 +9,7 @@ final class KoreanNumberParserTests: XCTestCase {
             ("2만 3만원대", [20_000, 30_000]), ("1만 50,000", [10_000, 50_000]), ("010-1234-5678", [10, 1234, 5678]),
             ("최대 만원 할인", [10_000]), ("이백만원", [2_000_000]), ("십이만원", [120_000]), ("천오백원", [1_500]),
             ("3~5만원", [30_000, 50_000]), ("1~1.5억", [100_000_000, 150_000_000]), ("3 ~ 5천만원", [30_000_000, 50_000_000]),
-            ("500~1만원", [500, 10_000]), ("1,000~2,000원", [1_000, 2_000]), ("9~10시", [9, 10]),
+            ("500~1만원", [500, 10_000]), ("1,000~2,000원", [1_000, 2_000]), ("3~5 만원", [30_000, 50_000]),
             ("1억 이천만원", [120_000_000]), ("1억 천만 원", [110_000_000]), ("3 만 원", [30_000]),
         ]
         for item in cases {
@@ -33,15 +33,18 @@ final class KoreanNumberParserTests: XCTestCase {
         func kinds(_ text: String) -> [KoreanNumberParser.Kind] {
             KoreanNumberParser.amounts(in: text).map(\.kind)
         }
-        XCTAssertEqual(kinds("12월 28일"), [.month, .plain])
-        XCTAssertEqual(kinds("2026.12.28까지"), [.plain, .month, .plain])
-        XCTAssertEqual(kinds("26.12.28"), [.year, .month, .plain])
-        XCTAssertEqual(kinds("2026.12 청구서"), [.plain, .month])
-        XCTAssertEqual(kinds("12/28 (월)"), [.month, .plain])
-        XCTAssertEqual(kinds("09:00 ~ 15:30"), [.hour, .hour, .plain])
-        XCTAssertEqual(kinds("15시 30분"), [.hour, .plain])
+        XCTAssertEqual(kinds("12월 28일"), [.month, .day])
+        XCTAssertEqual(kinds("2026.12.28까지"), [.year, .month, .day])
+        XCTAssertEqual(kinds("26.12.28"), [.year, .month, .day])
+        XCTAssertEqual(kinds("2026.12 청구서"), [.year, .month])
+        XCTAssertEqual(kinds("12/28 (월)"), [.month, .day])
+        XCTAssertEqual(kinds("09:00 ~ 15:30"), [.hour, .minute, .hour, .minute])
+        XCTAssertEqual(kinds("15시 30분"), [.hour, .minute])
         XCTAssertEqual(kinds("3시간 이내"), [.plain])
         XCTAssertEqual(kinds("3개월"), [.plain])
+        XCTAssertEqual(kinds("9~10시"), [.hour, .hour])
+        XCTAssertEqual(kinds("11~1월"), [.month, .month])
+        XCTAssertEqual(kinds("28일, 30분, 3.5 %"), [.plain, .plain, .percent])
     }
 
     func testMarksDoubtfulAmounts() {
@@ -111,6 +114,7 @@ final class FixedTranslationTests: XCTestCase {
             FixedTranslation.lookup(all: ["일", "월", "화", "수", "확인", "12월"]), ["Sun", "Mon", "Tue", "Wed", "OK", nil]
         )
         XCTAssertEqual(FixedTranslation.lookup(all: ["년", "월", "일", "수"]), ["year", "month", "day", nil])
+        XCTAssertEqual(FixedTranslation.lookup(all: ["시", "분"]), ["hour", "min"])
     }
 
     /// The number stands in its own box, so the unit has to say what it does.
@@ -207,6 +211,27 @@ final class NumberGuardTests: XCTestCase {
             ("최대 만원 할인", "Up to 10,000 won off"),
             ("낮 12시", "Noon"),
             ("1개 남음", "Only one left"),
+            ("3월 금리 3.5%", "March interest rate 3.5%"),
+            ("5월 혜택", "May benefits"),
+            ("5.1 오픈", "Opens May 1"),
+            ("12.28~12.31", "December 28-31"),
+            ("10만원", "A hundred thousand won"),
+            ("1억원 이상", "A hundred million won or more"),
+            ("3~5 만원", "30,000 to 50,000 won"),
+            ("10:00 출발", "Departs at 10 a.m."),
+            ("12:00 ~ 13:00", "Noon to 1 p.m."),
+            ("21~22시", "9 to 10 PM"),
+            ("2~3월", "February to March"),
+            ("11~1월", "November to January"),
+            ("4K 화질", "4K quality"),
+            ("2K 모니터", "2K monitor"),
+            ("5G 요금제", "5G plan"),
+            ("이체 수수료 0원", "0 won transfer fee"),
+            ("3시간 30분", "3 hours 30 minutes"),
+            ("2026년 12월", "December 2026"),
+            ("2026년 12월", "2026.12"),
+            ("10년 만기", "Matures in 10 years"),
+            ("월 3만원", "30,000 won a month"),
         ]
         for (korean, english) in pairs {
             XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
@@ -242,6 +267,21 @@ final class NumberGuardTests: XCTestCase {
             ("수수료 500원", "Fee"),
             ("1일 이내", "Within 7 days"),
             ("12월 28일", "November 28"),
+            ("3월 수수료 5%", "0.5% fee in March"),
+            ("12월 할인 5%", "December discount 0.5%"),
+            ("3월 금리 3.5%", "March interest rate 5%"),
+            ("최대 5.1% 적립", "You may earn up to 1%"),
+            ("최대 5.1배 적립", "You may earn up to 1 times"),
+            ("5.1%", "May 10"),
+            ("1.5% 금리", "January 5% rate"),
+            ("5월 혜택", "You may benefit"),
+            ("1천원", "A hundred thousand won"),
+            ("100원", "a hundred thousand won"),
+            ("3~5 만원", "3 to 50,000 won"),
+            ("1~2 억", "1 to 200 million won"),
+            ("10:00 출발", "Departs at 10:30"),
+            ("금리 1%", "Interest rate"),
+            ("이체 수수료 0원", "Transfer fee"),
         ]
         for (korean, english) in pairs {
             XCTAssertTrue(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
