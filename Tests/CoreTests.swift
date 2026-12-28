@@ -23,6 +23,14 @@ final class LineGrouperTests: XCTestCase {
         XCTAssertEqual(blocks.map(\.alignment), [.centred])
     }
 
+    func testEqualLinesLeaveTheAlignmentOpen() {
+        let blocks = LineGrouper.group([
+            line("서비스 이용에 불편을 드려 죄송합니다", 100, 100, 800), line("잠시 후 다시 한번 이용해 주시기 바랍니다", 100, 150, 800),
+        ])
+        XCTAssertEqual(blocks.count, 1)
+        XCTAssertNil(blocks[0].alignment)
+    }
+
     func testKeepsMenuItemsApart() {
         let blocks = LineGrouper.group([
             line("공지사항", 60, 100, 200), line("고객센터", 60, 160, 200), line("이용약관", 60, 220, 200),
@@ -42,71 +50,6 @@ final class LineGrouperTests: XCTestCase {
             line("이번 달 카드 결제 예정 금액", 60, 100, 700, 60), line("자세한 내용은 앱에서 확인", 60, 170, 500, 30),
         ])
         XCTAssertEqual(blocks.count, 2)
-    }
-}
-
-final class NumberGuardTests: XCTestCase {
-    func testReadsKoreanUnits() {
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "3만원"), [30_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "1억 2,000만원"), [120_000_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "3천만원"), [30_000_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "1만 5천원"), [15_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "잔액 1,234,500원"), [1_234_500])
-    }
-
-    func testReadsUnitsWithoutSpaces() {
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "1억2,000만원"), [120_000_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "3만5000원"), [35_000])
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "1만5천원"), [15_000])
-    }
-
-    func testChecksDurationsAndDates() {
-        XCTAssertTrue(NumberGuard.isSuspicious(korean: "3시간 이내", english: "Within 5 hours"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "2026.12.28", english: "December 28, 2026"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "2026.12.28까지", english: "Until 2026.12.28"))
-    }
-
-    func testKeepsSeparateNumbersSeparate() {
-        XCTAssertEqual(NumberGuard.koreanNumbers(in: "010-1234-5678"), [10, 1234, 5678])
-    }
-
-    func testAcceptsCorrectTranslations() {
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "3만원 할인", english: "30,000 won off"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "1억 2,000만원", english: "120 million won"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "12월 28일 도착", english: "Arrives December 28"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "오후 15시 30분", english: "3:30 PM"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "1개 남음", english: "Only one left"))
-        XCTAssertFalse(NumberGuard.isSuspicious(korean: "비밀번호 변경", english: "Change password"))
-    }
-
-    func testFlagsWrongAmounts() {
-        XCTAssertTrue(NumberGuard.isSuspicious(korean: "3만원 할인", english: "3 won off"))
-        XCTAssertTrue(NumberGuard.isSuspicious(korean: "1억 2,000만원", english: "12 million won"))
-        XCTAssertTrue(NumberGuard.isSuspicious(korean: "수수료 500원", english: "Fee"))
-    }
-}
-
-final class FixedTranslationTests: XCTestCase {
-    func testConvertsPlainAmountsExactly() {
-        XCTAssertEqual(FixedTranslation.lookup("1,234,500원"), "1,234,500 won")
-        XCTAssertEqual(FixedTranslation.lookup("1억 2,000만원"), "120,000,000 won")
-        XCTAssertEqual(FixedTranslation.lookup("1억2,000만 원"), "120,000,000 won")
-        XCTAssertEqual(FixedTranslation.lookup("3만5천원"), "35,000 won")
-        XCTAssertEqual(FixedTranslation.lookup("-12,000원"), "-12,000 won")
-        XCTAssertEqual(FixedTranslation.lookup("0원"), "0 won")
-    }
-
-    func testLeavesSentencesToTheTranslator() {
-        XCTAssertNil(FixedTranslation.lookup("최대 3만원 할인"))
-        XCTAssertNil(FixedTranslation.lookup("회원"))
-        XCTAssertNil(FixedTranslation.lookup("1,000원 2,000원"))
-        XCTAssertNil(FixedTranslation.lookup("2호선"))
-    }
-
-    func testLongDigitRowDoesNotHang() {
-        let start = Date()
-        XCTAssertNil(FixedTranslation.lookup(String(repeating: "8", count: 60)))
-        XCTAssertLessThan(Date().timeIntervalSince(start), 1)
     }
 }
 
@@ -179,6 +122,31 @@ final class OverlayLayoutTests: XCTestCase {
         for (left, right) in zip(slots, slots.dropFirst()) {
             XCTAssertLessThan(left.frame.maxX, right.frame.minX)
         }
+    }
+
+    func testThreeTabsAreCentredToo() {
+        let tabs = [CGFloat(146), 480, 814].map { CGRect(x: $0, y: 1900, width: 40, height: 40) }
+        let slot = OverlayLayout.slot(for: block(tabs[0]), avoiding: [], sharingWith: [tabs[1], tabs[2]], in: canvas)
+        XCTAssertTrue(slot.isCentred)
+        XCTAssertEqual(slot.frame.midX, tabs[0].midX, accuracy: 0.01)
+    }
+
+    func testSingleTitlesInAPhotoListNeverGrowLeft() {
+        // One title per photo; the next row is 160 pixels lower.
+        let next = CGRect(x: 360, y: 260, width: 150, height: 40)
+        let slot = OverlayLayout.slot(
+            for: block(CGRect(x: 360, y: 100, width: 260, height: 40)), avoiding: [], sharingWith: [next], in: canvas
+        )
+        XCTAssertEqual(slot.frame.minX, 360)
+    }
+
+    func testStackedButtonsStayCentred() {
+        let cancel = CGRect(x: 460, y: 200, width: 80, height: 40)
+        let slot = OverlayLayout.slot(
+            for: block(CGRect(x: 460, y: 100, width: 80, height: 40)), avoiding: [], sharingWith: [cancel], in: canvas
+        )
+        XCTAssertTrue(slot.isCentred)
+        XCTAssertEqual(slot.frame.midX, 500, accuracy: 0.01)
     }
 
     func testDoesNotGrowOverTextBelow() {

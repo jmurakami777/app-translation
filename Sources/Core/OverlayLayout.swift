@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// Works out how much free room each translation has. English is usually longer than
 /// Korean, so a label may grow into empty space but never over neighbouring text.
@@ -14,7 +14,8 @@ enum OverlayLayout {
     /// A two-letter label such as "이체" may grow to this many line heights.
     private static let shortLabelLines: CGFloat = 6
     private static let leadingZone: CGFloat = 0.22
-    private static let iconRowNeighbours = 3
+    /// How far, in line heights, another line may be away and still belong to the same column.
+    private static let columnReach: CGFloat = 3.5
 
     /// `fixed` is text that stays as it is. `growing` is text that gets its own, possibly
     /// wider, translation: the gap to such a neighbour is shared half and half.
@@ -48,21 +49,33 @@ enum OverlayLayout {
         if let alignment = block.alignment { return alignment == .centred }
         let box = block.frame
 
-        // Tab bars and icon grids: every label stands centred under its icon.
-        if others.filter({ isInRow($0, of: box) }).count >= iconRowNeighbours { return true }
+        if isIconRow(box, with: others.filter { isInRow($0, of: box) }) { return true }
 
         // Title, subtitle and price next to a photo share a left edge. Growing to the left
         // would cover the photo.
-        let sharesLeftEdge = others.contains { other in
+        let tolerance = block.lineHeight * 0.35
+        let column = others.filter { other in
             let distance = max(other.minY - box.maxY, box.minY - other.maxY)
             return !isInRow(other, of: box)
-                && distance < block.lineHeight * 2
-                && abs(other.minX - box.minX) <= block.lineHeight * 0.35
+                && distance < block.lineHeight * columnReach
+                && abs(other.minX - box.minX) <= tolerance
         }
-        if sharesLeftEdge { return false }
+        if column.contains(where: { abs($0.midX - box.midX) > tolerance }) { return false }
 
-        return abs(box.midX - canvas.width / 2) < canvas.width * 0.04
-            || box.minX > canvas.width * leadingZone
+        // Lines of equal width share both edges, which proves nothing: two stacked buttons
+        // look like that, and so do two short titles in a list.
+        let isCanvasCentred = abs(box.midX - canvas.width / 2) < canvas.width * 0.04
+        if !column.isEmpty { return isCanvasCentred }
+        return isCanvasCentred || box.minX > canvas.width * leadingZone
+    }
+
+    /// Tab bars and icon grids: every label stands centred under its icon.
+    private static func isIconRow(_ box: CGRect, with neighbours: [CGRect]) -> Bool {
+        guard neighbours.count == 2 else { return neighbours.count > 2 }
+        let centres = (neighbours + [box]).map(\.midX).sorted()
+        let first = centres[1] - centres[0]
+        let second = centres[2] - centres[1]
+        return abs(first - second) <= max(first, second) * 0.1
     }
 
     // MARK: - Horizontal room

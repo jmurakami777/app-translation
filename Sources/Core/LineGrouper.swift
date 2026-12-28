@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// Joins wrapped lines of one paragraph so they are translated as a whole sentence.
 /// It is deliberately cautious: joining two separate menu items is worse than
@@ -52,14 +52,16 @@ enum LineGrouper {
             text: lines.map(\.text).joined(separator: " "),
             frame: frame,
             lineHeight: averageHeight,
-            alignment: alignment(of: lines)
+            alignment: alignment(of: lines, lineHeight: averageHeight)
         )
     }
 
-    private static func alignment(of lines: [TextLine]) -> TextBlock.Alignment? {
-        guard lines.count > 1 else { return nil }
-        let isLeftSteadier = spread(lines.map(\.frame.minX)) <= spread(lines.map(\.frame.midX))
-        return isLeftSteadier ? .leading : .centred
+    private static func alignment(of lines: [TextLine], lineHeight: CGFloat) -> TextBlock.Alignment? {
+        let left = spread(lines.map(\.frame.minX))
+        let middle = spread(lines.map(\.frame.midX))
+        // Lines of equal width fit both; then the position on the screen decides.
+        guard abs(left - middle) > lineHeight * 0.1 else { return nil }
+        return left < middle ? .leading : .centred
     }
 
     private static func spread(_ values: [CGFloat]) -> CGFloat {

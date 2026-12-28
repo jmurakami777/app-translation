@@ -8,78 +8,36 @@ permissions:
 concurrency:
   group: build
   cancel-in-progress: true
-env:
-  OUT: ${{ github.workspace }}/out
 jobs:
-  # One Mac does everything. GitHub often has only one free Mac for this repository, and a
-  # second job then waits until it is cancelled. The simulator starts while the app builds.
-  mac:
-    runs-on: macos-26
-    timeout-minutes: 30
-    outputs:
-      app: ${{ steps.package.outcome }}
-      tests: ${{ steps.test.outcome }}
+  # Compiles and tests Sources/Core within minutes, also when no Mac is free.
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Start an iPhone 12 Pro simulator in the background
+      - name: Test the amount, number and layout rules
         run: |
-          mkdir -p "$OUT"
-          DEVICE=$(xcrun simctl create "KoLens test" "iPhone 12 Pro") || \
-          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']))")
-          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          xcrun simctl boot "$DEVICE"
-          xcrun simctl list devices available | grep -E "^-- iOS|$DEVICE" | tee "$OUT/simulator.txt"
-      - name: Prepare
-        run: |
-          xcodebuild -version | tee "$OUT/xcode.txt"
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          xcodegen generate
-      - name: Build app for iPhone (unsigned)
-        run: |
-          set -o pipefail
-          xcodebuild -project KoLens.xcodeproj -scheme KoLens -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$OUT/build.log" | grep -E "error:|warning:|BUILD"
-      - name: Package IPA
-        id: package
-        run: |
-          APP=build/Build/Products/Release-iphoneos/KoLens.app
-          test -d "$APP/Metadata.appintents" || { echo "::error::Shortcuts actions are missing from the app"; exit 1; }
-          grep -q TranslateScreenIntent -r "$APP/Metadata.appintents"
-          mkdir Payload && cp -R "$APP" Payload/ && zip -qry "$OUT/KoLens.ipa" Payload
-          (cd "$OUT" && shasum -a 256 KoLens.ipa | tee KoLens.ipa.sha256)
-      - name: Test in the simulator
-        id: test
-        if: ${{ !cancelled() }}
-        run: |
-          set -o pipefail
-          TEST_RUNNER_PREVIEW_DIR="$OUT" xcodebuild -project KoLens.xcodeproj -scheme KoLens \
-            -destination "id=$DEVICE" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO \
-            -enableCodeCoverage YES -resultBundlePath result.xcresult test 2>&1 \
-            | tee "$OUT/test.log" | grep -E "error:|Test Case|TEST|Executed"
-      - name: Coverage
-        if: ${{ !cancelled() }}
-        run: xcrun xccov view --report result.xcresult | tee "$OUT/coverage.txt" || true
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with: {name: results, path: out}
-  publish:
-    needs: mac
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+          swift --version
+          if ! swift test > test.log 2>&1; then
+            cat test.log
+            grep -E "error:" test.log | sort -u | head -10 | sed 's/^/::error::/'
+            exit 1
+          fi
+          cat test.log
+          echo "::notice::$(grep -E 'Executed [0-9]+ tests' test.log | tail -1)"
+
+  # Free Macs are scarce and GitHub drops a job after 15 minutes of waiting. Apple and Intel
+  # Macs are separate pools with the same Xcode, so both try and the first result is enough.
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: apple, runner: macos-26}
+          - {kind: intel, runner: macos-26-intel}
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: {name: results, path: out}
-      - name: Publish results
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.mac.result }}
-          SUMMARY: "Mac: ${{ needs.mac.result }}. App: ${{ needs.mac.outputs.app || 'not run' }}. Tests: ${{ needs.mac.outputs.tests || 'not run' }}."
-        run: |
-          mkdir -p out && echo "$SUMMARY" | tee out/summary.txt
-          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" out/* \
-            --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
-            --title "Build ${{ github.run_number }} ($RESULT)" --notes "Automatic build. $SUMMARY"
+    uses: ./.github/workflows/mac.yml
+    with:
+      kind: ${{ matrix.kind }}
+      runner: ${{ matrix.runner }}

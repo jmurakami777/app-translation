@@ -1,0 +1,97 @@
+name: Build on one Mac
+on:
+  workflow_call:
+    inputs:
+      kind: {type: string, required: true}
+      runner: {type: string, required: true}
+permissions:
+  contents: read
+env:
+  OUT: ${{ github.workspace }}/out
+jobs:
+  # The simulator starts while the app builds.
+  mac:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    outputs:
+      app: ${{ steps.package.outcome }}
+      tests: ${{ steps.test.outcome }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start an iPhone 12 Pro simulator in the background
+        run: |
+          mkdir -p "$OUT"
+          DEVICE=$(xcrun simctl create "KoLens test" "iPhone 12 Pro") || \
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d, reverse=True) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']))")
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl list devices available | grep -E "^-- iOS|$DEVICE" | tee "$OUT/simulator.txt"
+      - name: Prepare
+        env:
+          XCODEGEN: https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          (uname -m; xcodebuild -version) | tee "$OUT/xcode.txt"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "$XCODEGEN"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build app for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project KoLens.xcodeproj -scheme KoLens -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$OUT/build.log" | grep -E "error:|warning:|BUILD"
+      - name: Package IPA
+        id: package
+        run: |
+          APP=build/Build/Products/Release-iphoneos/KoLens.app
+          test -d "$APP/Metadata.appintents" || { echo "::error::Shortcuts actions are missing from the app"; exit 1; }
+          grep -q TranslateScreenIntent -r "$APP/Metadata.appintents"
+          mkdir Payload && cp -R "$APP" Payload/ && zip -qry "$OUT/KoLens.ipa" Payload
+          (cd "$OUT" && shasum -a 256 KoLens.ipa | tee KoLens.ipa.sha256)
+      - name: Test in the simulator
+        id: test
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          TEST_RUNNER_PREVIEW_DIR="$OUT" xcodebuild -project KoLens.xcodeproj -scheme KoLens \
+            -destination "id=$DEVICE" -derivedDataPath build-test CODE_SIGNING_ALLOWED=NO \
+            -enableCodeCoverage YES -resultBundlePath result.xcresult test 2>&1 \
+            | tee "$OUT/test.log" | grep -E "error:|Test Case|TEST|Executed"
+      - name: Coverage
+        if: ${{ !cancelled() }}
+        run: xcrun xccov view --report result.xcresult | tee "$OUT/coverage.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ inputs.kind }}
+          path: out
+          overwrite: true
+
+  # A separate job, so that only this one may write to the repository.
+  publish:
+    needs: mac
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # There is nothing to download or publish when no Mac was free.
+      - uses: actions/download-artifact@v4
+        id: results
+        continue-on-error: true
+        with:
+          name: results-${{ inputs.kind }}
+          path: out
+      - name: Publish results
+        if: steps.results.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}-${{ github.run_attempt }}-${{ inputs.kind }}
+          TITLE: Build ${{ github.run_number }} on ${{ inputs.kind }} (${{ needs.mac.result }})
+          SUMMARY: "Mac: ${{ needs.mac.result }}. App: ${{ needs.mac.outputs.app || 'not run' }}. Tests: ${{ needs.mac.outputs.tests || 'not run' }}."
+        run: |
+          echo "$SUMMARY" | tee out/summary.txt
+          gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --prerelease \
+            --target "$GITHUB_SHA" --title "$TITLE" --notes "Automatic build. $SUMMARY"

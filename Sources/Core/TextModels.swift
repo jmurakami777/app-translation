@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// One line of text found in a screenshot. Frames are in image pixels, origin top left.
 struct TextLine: Equatable, Sendable {
@@ -16,7 +16,7 @@ struct TextBlock: Equatable, Sendable {
     let text: String
     let frame: CGRect
     let lineHeight: CGFloat
-    /// Known only when the block has several lines.
+    /// Known only when the block has several lines of different width.
     var alignment: Alignment?
 }
 
