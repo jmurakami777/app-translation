@@ -2,11 +2,11 @@ import AppIntents
 import UniformTypeIdentifiers
 
 /// Shortcuts action: takes a screenshot, returns the same picture in English.
-/// It runs in the background, so the Korean app stays open.
+/// It runs in the background, so the other app stays open.
 struct TranslateScreenIntent: AppIntent {
-    static let title: LocalizedStringResource = "Translate Korean Screen"
+    static let title: LocalizedStringResource = "Translate Screen"
     static let description = IntentDescription(
-        "Reads the Korean text in a screenshot and returns the same picture in English. Works on the iPhone, nothing is uploaded."
+        "Reads the Korean, Japanese or Chinese text in a screenshot and returns the same picture in English. Works on the iPhone, nothing is uploaded."
     )
     static let supportedModes: IntentModes = .background
 
@@ -17,7 +17,7 @@ struct TranslateScreenIntent: AppIntent {
     var screenshot: IntentFile
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Translate Korean in \(\.$screenshot)")
+        Summary("Translate \(\.$screenshot) into English")
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
@@ -29,7 +29,7 @@ struct TranslateScreenIntent: AppIntent {
 
 /// Fallback action: opens KoLens and shows the result there, with the list of texts.
 struct OpenTranslatedScreenIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Korean Screen in KoLens"
+    static let title: LocalizedStringResource = "Open Screen in KoLens"
     static let description = IntentDescription(
         "Opens KoLens with the translated screenshot and a list of every text."
     )

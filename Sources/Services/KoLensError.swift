@@ -4,9 +4,9 @@ import Foundation
 enum KoLensError: LocalizedError, CustomLocalizedStringResourceConvertible, Equatable {
     case unreadableImage
     case readingFailed
-    case noKoreanText
-    case languagePackMissing
-    case koreanNotSupported
+    case nothingToTranslate
+    case languagePackMissing(SourceLanguage)
+    case languageNotSupported(SourceLanguage)
     case translationFailed
 
     var localizedStringResource: LocalizedStringResource {
@@ -15,12 +15,12 @@ enum KoLensError: LocalizedError, CustomLocalizedStringResourceConvertible, Equa
             "The picture could not be read. Take the screenshot again."
         case .readingFailed:
             "The text on this screen could not be read. Please try again."
-        case .noKoreanText:
-            "No Korean text was found on this screen."
-        case .languagePackMissing:
-            "The Korean language pack is not downloaded. Open KoLens and tap Download."
-        case .koreanNotSupported:
-            "This iPhone cannot translate Korean on the device. Check that iOS is up to date."
+        case .nothingToTranslate:
+            "No Korean, Japanese or Chinese text was found on this screen."
+        case .languagePackMissing(let language):
+            "The \(language.name) language pack is not downloaded. Open KoLens and tap Download."
+        case .languageNotSupported(let language):
+            "This iPhone cannot translate \(language.name) on the device. Check that iOS is up to date."
         case .translationFailed:
             "The translation did not finish. Please try again."
         }

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Works out how much free room each translation has. English is usually longer than
-/// Korean, so a label may grow into empty space but never over neighbouring text.
+/// Works out how much free room each translation has. English is usually longer than the
+/// original, so a label may grow into empty space but never over neighbouring text.
 enum OverlayLayout {
     struct Slot: Equatable, Sendable {
         let frame: CGRect

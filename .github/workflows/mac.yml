@@ -12,7 +12,7 @@ jobs:
   # The simulator starts while the app builds.
   mac:
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     outputs:
       app: ${{ steps.package.outcome }}
       tests: ${{ steps.test.outcome }}
@@ -55,7 +55,7 @@ jobs:
       - name: Test in the simulator
         id: test
         if: ${{ !cancelled() }}
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -o pipefail
           TEST_RUNNER_PREVIEW_DIR="$OUT" xcodebuild -project KoLens.xcodeproj -scheme KoLens \

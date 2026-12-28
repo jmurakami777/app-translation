@@ -4,6 +4,7 @@ import Foundation
 struct TextPattern: Sendable {
     struct Match {
         let range: NSRange
+        let text: String
         /// The text of each capture group, nil where a group took no part in the match.
         let groups: [String?]
     }
@@ -24,7 +25,7 @@ struct TextPattern: Sendable {
                 let range = result.range(at: index)
                 return range.location == NSNotFound ? nil : source.substring(with: range)
             }
-            return Match(range: result.range, groups: groups)
+            return Match(range: result.range, text: source.substring(with: result.range), groups: groups)
         }
     }
 

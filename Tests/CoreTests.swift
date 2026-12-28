@@ -10,7 +10,7 @@ final class LineGrouperTests: XCTestCase {
         let blocks = LineGrouper.group([
             line("고객님의 소중한 개인정보를 보호하기 위해", 60, 100, 900),
             line("비밀번호를 변경해 주세요", 60, 155, 500),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.map(\.text), ["고객님의 소중한 개인정보를 보호하기 위해 비밀번호를 변경해 주세요"])
         XCTAssertEqual(blocks[0].frame, CGRect(x: 60, y: 100, width: 900, height: 95))
         XCTAssertEqual(blocks[0].alignment, .leading)
@@ -19,14 +19,14 @@ final class LineGrouperTests: XCTestCase {
     func testRecognisesCentredParagraph() {
         let blocks = LineGrouper.group([
             line("서비스 이용에 불편을 드려 죄송합니다", 100, 100, 800), line("잠시 후 이용해 주세요", 250, 150, 500),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.map(\.alignment), [.centred])
     }
 
     func testEqualLinesLeaveTheAlignmentOpen() {
         let blocks = LineGrouper.group([
             line("서비스 이용에 불편을 드려 죄송합니다", 100, 100, 800), line("잠시 후 다시 한번 이용해 주시기 바랍니다", 100, 150, 800),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.count, 1)
         XCTAssertNil(blocks[0].alignment)
     }
@@ -34,44 +34,53 @@ final class LineGrouperTests: XCTestCase {
     func testKeepsMenuItemsApart() {
         let blocks = LineGrouper.group([
             line("공지사항", 60, 100, 200), line("고객센터", 60, 160, 200), line("이용약관", 60, 220, 200),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.count, 3)
     }
 
-    func testSplitsACalendarHeadingIntoColumns() {
-        let blocks = LineGrouper.group([line("일 월 화 수 목 금 토", 100, 100, 1000)])
-        XCTAssertEqual(blocks.map(\.text), ["일", "월", "화", "수", "목", "금", "토"])
-        XCTAssertEqual(blocks.first?.frame.midX, 120)
-        XCTAssertEqual(blocks.last?.frame.midX, 1080)
-        XCTAssertEqual(LineGrouper.group([line("월화수목금토일", 100, 100, 280)]).count, 1)
+    /// With this much room between them, two lines belong together only when the first one is full.
+    func testLooseLinesAreAParagraphOnlyWhenTheFirstIsFull() {
+        let lines = [
+            line("고객님의 소중한 개인정보를 보호하기 위해", 60, 100, 900), line("비밀번호를 변경해 주세요", 60, 162, 500),
+        ]
+        XCTAssertEqual(LineGrouper.group(lines, in: .korean).count, 1)
+        let otherText = line("전체", 1240, 800, 60)
+        XCTAssertEqual(LineGrouper.group(lines + [otherText], in: .korean).count, 3)
+    }
+
+    func testKeepsPointsAndPricesApart() {
+        let title = line("로켓배송 무항생제 신선한 대란 30구", 60, 100, 700)
+        for next in ["• 내일 새벽 도착 보장", "9,900", "※ 일부 지역 제외", "정보제공 : 더치트"] {
+            XCTAssertEqual(LineGrouper.group([title, line(next, 60, 150, 400)], in: .korean).count, 2, next)
+        }
+        for next in ["내일 새벽 도착 보장", "오전 10:30에 도착 보장", "다음과 같습니다:"] {
+            XCTAssertEqual(LineGrouper.group([title, line(next, 60, 150, 400)], in: .korean).count, 1, next)
+        }
+        let prices = line("7,000~7,999 (VAT)", 60, 100, 700)
+        XCTAssertEqual(LineGrouper.group([prices, line("연중무휴 영업", 60, 150, 400)], in: .korean).count, 2)
     }
 
     func testDoesNotJoinAfterSentenceEnd() {
         let blocks = LineGrouper.group([
             line("비밀번호가 변경되었습니다.", 60, 100, 700), line("다시 로그인해 주세요", 60, 150, 500),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.count, 2)
     }
 
     func testDoesNotJoinDifferentTextSizes() {
         let blocks = LineGrouper.group([
             line("이번 달 카드 결제 예정 금액", 60, 100, 700, 60), line("자세한 내용은 앱에서 확인", 60, 170, 500, 30),
-        ])
+        ], in: .korean)
         XCTAssertEqual(blocks.count, 2)
     }
 }
 
 final class GlossaryTests: XCTestCase {
     func testIgnoresSpacesAndArrows() {
-        XCTAssertEqual(Glossary.lookup("확인"), "OK")
-        XCTAssertEqual(Glossary.lookup("거래 내역 >"), "Transactions")
-        XCTAssertEqual(Glossary.lookup("(선택)"), "(Optional)")
-        XCTAssertNil(Glossary.lookup("비밀번호를 변경해 주세요"))
-    }
-
-    func testHangulDetection() {
-        XCTAssertTrue(Hangul.isPresent(in: "KB국민"))
-        XCTAssertFalse(Hangul.isPresent(in: "12:30 LTE 100%"))
+        XCTAssertEqual(Glossary.lookup("확인", in: .korean), "OK")
+        XCTAssertEqual(Glossary.lookup("거래 내역 >", in: .korean), "Transactions")
+        XCTAssertEqual(Glossary.lookup("(선택)", in: .korean), "(Optional)")
+        XCTAssertNil(Glossary.lookup("비밀번호를 변경해 주세요", in: .korean))
     }
 }
 

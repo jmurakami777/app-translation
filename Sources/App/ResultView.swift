@@ -5,7 +5,7 @@ struct ResultView: View {
     @State private var isShowingOriginal = false
 
     private var hasOrangeFrames: Bool {
-        screen.blocks.contains(where: \.needsNumberCheck)
+        screen.blocks.contains(where: \.needsCheck)
             || screen.untranslatedCount > 0 || screen.shortenedCount > 0
     }
 
@@ -14,7 +14,7 @@ struct ResultView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Picker("Language", selection: $isShowingOriginal) {
                     Text("English").tag(false)
-                    Text("Korean").tag(true)
+                    Text(screen.language.name).tag(true)
                 }
                 .pickerStyle(.segmented)
 
@@ -40,7 +40,7 @@ struct ResultView: View {
     private var notes: some View {
         if hasOrangeFrames {
             Label(
-                "Orange frame: check this against the Korean screen. A number may be wrong, or the text is cut off or not translated.",
+                "Orange frame: check this against the original screen. The text or a number may be wrong, cut off or not translated.",
                 systemImage: "exclamationmark.triangle.fill"
             )
             .font(.footnote)
@@ -61,10 +61,10 @@ private struct TextPairRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(block.translation)
-                if block.needsNumberCheck {
+                if block.needsCheck {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                        .accessibilityLabel("Check the number")
+                        .accessibilityLabel("Check this text")
                 }
             }
             Text(block.source.text).font(.footnote).foregroundStyle(.secondary)

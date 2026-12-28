@@ -1,12 +1,13 @@
 import Foundation
 
-/// Machine translation sometimes damages amounts, above all with the Korean units
-/// 만 (10,000) and 억 (100,000,000). This checks that every number survived.
+/// Machine translation sometimes damages amounts, above all with the units 만 or 万 (10,000)
+/// and 억 or 億 (100,000,000). This checks that every number survived.
 enum NumberGuard {
     private typealias Amount = KoreanNumberParser.Amount
 
-    static func isSuspicious(korean: String, english: String) -> Bool {
-        let expected = KoreanNumberParser.amounts(in: korean)
+    static func isSuspicious(source: String, in language: SourceLanguage, english: String) -> Bool {
+        guard NumberNotation.isClear(source, in: language) else { return true }
+        let expected = KoreanNumberParser.amounts(in: NumberNotation.korean(source, in: language))
         guard !expected.isEmpty else { return false }
 
         let translation = EnglishNumbers(in: english)
@@ -50,9 +51,7 @@ enum NumberGuard {
         case .hour:
             return translation.namesNoonOrMidnight && contains(12, in: readings(of: amount))
         case .numberOrDate(let day):
-            let month = Int(amount.value)
-            return (translation.namesMonth(month) || contains(Double(month), in: translation.values))
-                && contains(Double(day), in: translation.values)
+            return translation.namesDate(month: Int(amount.value), day: day)
         case .plain, .percent, .year, .day, .minute:
             return false
         }

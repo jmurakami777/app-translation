@@ -45,13 +45,28 @@ enum KoreanNumberParser {
         return result
     }
 
-    /// The value of a text that is one certain amount in won and nothing else: "1억 2,000만원".
-    static func wonValue(of text: String) -> Double? {
+    /// A text that is one certain amount and nothing else.
+    struct OnlyAmount: Equatable, Sendable {
+        let value: Double
+        /// "1.2만" has a unit, "12,000" has none.
+        let hasUnit: Bool
+        /// The one letter behind the number: "원", "+" or nothing.
+        let ending: String
+    }
+
+    static func onlyAmount(in text: String) -> OnlyAmount? {
         let tokens = tokenise(text)
         guard let reading = readAmount(in: tokens, from: 0), reading.isCertain else { return nil }
-        let last = skipSpaces(in: tokens, from: reading.end)
-        guard last == tokens.count - 1, case .other("원") = tokens[last] else { return nil }
-        return reading.value
+        let hasUnit = tokens[..<reading.end].contains { token in
+            switch token {
+            case .smallUnit, .bigUnit: true
+            case .number, .space, .other: false
+            }
+        }
+        let rest = tokens[skipSpaces(in: tokens, from: reading.end)...]
+        guard let last = rest.first else { return OnlyAmount(value: reading.value, hasUnit: hasUnit, ending: "") }
+        guard rest.count == 1, case .other(let ending) = last else { return nil }
+        return OnlyAmount(value: reading.value, hasUnit: hasUnit, ending: ending)
     }
 
     // MARK: - Tokens

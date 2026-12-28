@@ -66,7 +66,7 @@ final class KoreanNumberParserTests: XCTestCase {
         for _ in 0..<20_000 {
             let sample = AmountSample(using: &random)
             let expected = sample.isDoubtful ? nil : Double(sample.value)
-            let result = KoreanNumberParser.wonValue(of: sample.text + "원")
+            let result = KoreanNumberParser.onlyAmount(in: sample.text + "원")?.value
             if result != expected {
                 mistakes.append("\(sample.text): \(String(describing: result)), expected \(sample.value)")
             }
@@ -81,8 +81,8 @@ final class KoreanNumberParserTests: XCTestCase {
         let start = Date()
         for text in ["8", "1,", "3천", "만", "만 ", "1 ", "1 만 ", "제1조", "12:", "1~", "1/", "million "] {
             let long = String(repeating: text, count: 1_000) + "원"
-            _ = NumberGuard.isSuspicious(korean: long, english: long)
-            _ = FixedTranslation.lookup(long)
+            _ = NumberGuard.isSuspicious(source: long, in: .korean, english: long)
+            _ = FixedTranslation.lookup(long, in: .korean)
         }
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
     }
@@ -98,36 +98,41 @@ final class FixedTranslationTests: XCTestCase {
             "2만 천원": "21,000 won", "1억 천만 원": "110,000,000 won",
             "1억 2,345만 6,789원": "123,456,789 won", "1.5억원": "150,000,000 won", "1.1억원": "110,000,000 won",
             "1,385.50원": "1,385.5 won",
+            "3만": "30,000", "1.2만+": "12,000+",
         ]
         for (korean, english) in cases {
-            XCTAssertEqual(FixedTranslation.lookup(korean), english, korean)
+            XCTAssertEqual(FixedTranslation.lookup(korean, in: .korean), english, korean)
         }
     }
 
     func testRefusesDoubtfulAmountsAndSentences() {
         let texts = [
             "1억5천원", "12억 5,000원", "3 5,000원", "12.500원", "12.000원", "1,234,50원", "1만 50,000원",
-            "1,000원 2,000원", "2만 3만원", "5백2천원", "3만", "3만원권", "최대 3만원 할인", "회원", "사원", "만원", "2호선", "원", "",
+            "1,000원 2,000원", "2만 3만원", "5백2천원", "3만원권", "최대 3만원 할인", "회원", "사원", "만원", "2호선", "원", "",
+            "1조", "1만원+", "₩3만원", "만", "1,200", ",234원",
         ]
         for text in texts {
-            XCTAssertNil(FixedTranslation.wonAmount(text), text)
+            XCTAssertNil(FixedTranslation.amount(text, in: .korean), text)
         }
     }
 
     func testSingleLettersDependOnTheScreen() {
         XCTAssertEqual(
-            FixedTranslation.lookup(all: ["일", "월", "화", "수", "확인", "12월"]), ["Sun", "Mon", "Tue", "Wed", "OK", nil]
+            FixedTranslation.lookup(all: ["일", "월", "화", "수", "확인", "12월"], in: .korean),
+            ["Sun", "Mon", "Tue", "Wed", "OK", nil]
         )
-        XCTAssertEqual(FixedTranslation.lookup(all: ["년", "월", "일", "수"]), ["year", "month", "day", nil])
-        XCTAssertEqual(FixedTranslation.lookup(all: ["시", "분"]), ["hour", "min"])
+        XCTAssertEqual(
+            FixedTranslation.lookup(all: ["년", "월", "일", "수"], in: .korean), ["year", "month", "day", nil]
+        )
+        XCTAssertEqual(FixedTranslation.lookup(all: ["시", "분"], in: .korean), ["hour", "min"])
     }
 
     /// The number stands in its own box, so the unit has to say what it does.
     func testLooseUnitsKeepTheirMeaning() {
         let units = ["원": "won", "천원": "×1,000 won", "만원": "×10,000 won", "억원": "×100,000,000 won"]
         for (korean, english) in units {
-            XCTAssertEqual(FixedTranslation.lookup(korean), english)
-            XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), korean)
+            XCTAssertEqual(FixedTranslation.lookup(korean, in: .korean), english)
+            XCTAssertFalse(NumberGuard.isSuspicious(source: korean, in: .korean, english: english), korean)
         }
     }
 }
@@ -253,7 +258,9 @@ final class NumberGuardTests: XCTestCase {
             ("버전 1.2.3", "Version 1.2.3"),
         ]
         for (korean, english) in pairs {
-            XCTAssertFalse(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
+            XCTAssertFalse(
+                NumberGuard.isSuspicious(source: korean, in: .korean, english: english), "\(korean) - \(english)"
+            )
         }
     }
 
@@ -311,88 +318,15 @@ final class NumberGuardTests: XCTestCase {
             ("12월 1일 결제", "December payment"),
             ("100% 환급", "10% refund"),
             ("평점 4.5", "Rating 45"),
+            ("평점 4.5 (5개)", "Rating 4 (5 reviews)"),
+            ("3.5점 (5점 만점)", "3 points out of 5"),
+            ("환율 12.30 (30일 기준)", "Exchange rate 12 (as of the 30th)"),
+            (",234원 할인", "234 won off"),
         ]
         for (korean, english) in pairs {
-            XCTAssertTrue(NumberGuard.isSuspicious(korean: korean, english: english), "\(korean) - \(english)")
+            XCTAssertTrue(
+                NumberGuard.isSuspicious(source: korean, in: .korean, english: english), "\(korean) - \(english)"
+            )
         }
-    }
-}
-
-final class TextCleanerTests: XCTestCase {
-    func testPlainDigitsAndComposedSyllables() {
-        XCTAssertEqual(TextCleaner.clean(" １２，０００원（필수）"), "12,000원(필수)")
-        XCTAssertEqual(TextCleaner.clean("확인".decomposedStringWithCanonicalMapping).unicodeScalars.count, 2)
-    }
-}
-
-// MARK: - Random amounts
-
-private struct SeededRandom: RandomNumberGenerator {
-    var state: UInt64
-
-    mutating func next() -> UInt64 {
-        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-        return state ^ (state >> 33)
-    }
-}
-
-/// A random amount and one of the ways to write it: "1,234,500", "1억 2,345만" or "1억2천3백만".
-private struct AmountSample {
-    let text: String
-    let value: Int
-    /// "12억 5,000" may mean 5,000 or 5,000만, so the reader has to refuse it.
-    let isDoubtful: Bool
-
-    private static let units = [("조", 1_000_000_000_000), ("억", 100_000_000), ("만", 10_000), ("", 1)]
-
-    init(using random: inout SeededRandom) {
-        var parts: [(count: Int, name: String, size: Int)] = []
-        while parts.isEmpty {
-            for (name, size) in Self.units {
-                let count = Self.count(using: &random) % (name == "조" ? 1_000 : 10_000)
-                if count > 0 { parts.append((count, name, size)) }
-            }
-        }
-        let total = parts.map { $0.count * $0.size }.reduce(0, +)
-        let style = Int.random(in: 0..<3, using: &random)
-        let separator = Bool.random(using: &random) ? " " : ""
-
-        var pieces: [String] = []
-        for (index, part) in parts.enumerated() {
-            let count = style == 1
-                ? Self.grouped(part.count)
-                : Self.spelled(part.count, isFirst: index == 0, using: &random)
-            pieces.append(count + part.name)
-        }
-        value = total
-        text = style == 0 ? Self.grouped(total) : pieces.joined(separator: separator)
-        isDoubtful = style != 0 && parts.count > 1
-            && parts[parts.count - 1].size == 1 && parts[parts.count - 2].size >= 100_000_000
-    }
-
-    /// Often round and often zero, like real prices.
-    private static func count(using random: inout SeededRandom) -> Int {
-        switch Int.random(in: 0..<20, using: &random) {
-        case 0..<7: 0
-        case 7..<12: Int.random(in: 1..<10, using: &random) * [1, 10, 100, 1_000].randomElement(using: &random)!
-        default: Int.random(in: 1..<10_000, using: &random)
-        }
-    }
-
-    private static func grouped(_ number: Int) -> String {
-        number.formatted(.number.locale(Locale(identifier: "en_US")))
-    }
-
-    private static func spelled(_ number: Int, isFirst: Bool, using random: inout SeededRandom) -> String {
-        var rest = number
-        var result = ""
-        for (name, size) in [("천", 1_000), ("백", 100), ("십", 10)] {
-            let digit = rest / size
-            rest %= size
-            guard digit > 0 else { continue }
-            let mayDropOne = digit == 1 && (!isFirst || !result.isEmpty) && Bool.random(using: &random)
-            result += (mayDropOne ? "" : String(digit)) + name
-        }
-        return rest > 0 ? result + String(rest) : result
     }
 }

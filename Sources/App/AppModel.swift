@@ -15,7 +15,8 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .idle
-    private(set) var languageStatus: LanguageAvailability.Status?
+    /// Empty until iOS has answered.
+    private(set) var languageStatus: [SourceLanguage: LanguageAvailability.Status] = [:]
     private(set) var downloadRequest: TranslationSession.Configuration?
     private(set) var downloadError: String?
     private var task: Task<Void, Never>?
@@ -44,23 +45,30 @@ final class AppModel {
         phase = .idle
     }
 
-    func requestDownload() {
+    func requestDownload(of language: SourceLanguage) {
         downloadError = nil
-        if downloadRequest == nil {
-            downloadRequest = .init(source: TranslationLanguage.source, target: TranslationLanguage.target)
-        } else {
+        if downloadRequest?.source == language.nameInTranslation {
+            // The same request again needs a push, or SwiftUI sees no change.
             downloadRequest?.invalidate()
+        } else {
+            downloadRequest = .init(source: language.nameInTranslation, target: SourceLanguage.english)
         }
     }
 
     func finishDownload(error: (any Error)?) async {
-        downloadError = error?.localizedDescription
+        downloadError = error.flatMap(Self.message)
         await refreshLanguageStatus()
     }
 
+    /// Closing the question or starting another download is no failure.
+    static func message(for error: any Error) -> String? {
+        let isCancelled = error is CancellationError || (error as? CocoaError)?.code == .userCancelled
+        return isCancelled ? nil : error.localizedDescription
+    }
+
     func refreshLanguageStatus() async {
-        languageStatus = await LanguageAvailability().status(
-            from: TranslationLanguage.source, to: TranslationLanguage.target
-        )
+        for language in SourceLanguage.allCases {
+            languageStatus[language] = await language.translationStatus()
+        }
     }
 }

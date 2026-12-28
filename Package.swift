@@ -11,7 +11,9 @@ let package = Package(
             name: "KoLensRuleTests",
             dependencies: ["KoLens"],
             path: "Tests",
-            exclude: ["PipelineTests.swift"]
+            exclude: [
+                "PipelineTests.swift", "ForeignScreenTests.swift", "LanguageDetectorTests.swift", "RecognizerTests.swift",
+            ]
         ),
     ]
 )

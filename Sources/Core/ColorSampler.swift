@@ -47,6 +47,13 @@ struct PixelGrid: Sendable {
             blue: Double(bytes[offset + 2]) / 255
         )
     }
+
+    /// True when red, green or blue differ by more than `limit`, which goes from 0 to 255.
+    func differs(_ x: Int, _ y: Int, from otherX: Int, _ otherY: Int, by limit: Int) -> Bool {
+        let offset = (y * width + x) * 4
+        let other = (otherY * width + otherX) * 4
+        return (0..<3).contains { abs(Int(bytes[offset + $0]) - Int(bytes[other + $0])) > limit }
+    }
 }
 
 /// Finds the background and text colour of a label, so the translation blends in.

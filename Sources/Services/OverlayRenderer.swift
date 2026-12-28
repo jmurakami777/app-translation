@@ -1,10 +1,12 @@
 import UIKit
 
-/// Draws the English text over the Korean text in the screenshot.
+/// Draws the English text over the original text in the screenshot.
 struct OverlayRenderer {
     private static let startSizeRatio: CGFloat = 0.8
     private static let smallestSizeRatio: CGFloat = 0.42
     private static let sizeSteps = 12
+    /// In widths of the font. Two translations side by side must not look like one.
+    private static let gapBetweenLabels: CGFloat = 0.35
 
     private struct Label {
         let text: NSAttributedString
@@ -21,8 +23,8 @@ struct OverlayRenderer {
         let shortenedCount: Int
     }
 
-    /// Orange frames mark everything the user has to compare with the Korean screen:
-    /// doubtful numbers, shortened translations and text that stayed in Korean.
+    /// Orange frames mark everything the user has to compare with the original screen:
+    /// doubtful numbers, shortened translations and text without a translation.
     /// `allLines` holds every text on screen, so labels do not grow over each other.
     func render(
         _ blocks: [TranslatedBlock], untranslated: [CGRect], on image: CGImage, allLines: [CGRect]
@@ -108,9 +110,9 @@ struct OverlayRenderer {
             Self.attributed(block.translation, size: size, color: color, isCentred: slot.isCentred)
         }
         let size = OverlayLayout.largestFitting(sizes) { size in
-            let text = styled(size)
-            return Self.height(of: text, width: slot.frame.width) <= slot.frame.height
-                && Self.longestWordWidth(block.translation, size: size) <= slot.frame.width
+            let width = slot.frame.width - size * Self.gapBetweenLabels
+            return Self.height(of: styled(size), width: width) <= slot.frame.height
+                && Self.longestWordWidth(block.translation, size: size) <= width
         } ?? smallest
 
         let text = styled(size)
@@ -120,7 +122,7 @@ struct OverlayRenderer {
         )
         let isShortened = ceil(measured.height) > slot.frame.height
         let height = min(ceil(measured.height), slot.frame.height)
-        // Short text stays centred on the Korean line; long text uses the extra room below.
+        // Short text stays centred on the original line; long text uses the extra room below.
         let top = max(slot.frame.minY, min(source.frame.midY - height / 2, slot.frame.maxY - height))
         let textFrame = CGRect(x: slot.frame.minX, y: top, width: slot.frame.width, height: height)
 
@@ -132,7 +134,7 @@ struct OverlayRenderer {
             text: text, textFrame: textFrame,
             patch: ink.union(source.frame).insetBy(dx: -padding, dy: -padding),
             background: UIColor(background), isShortened: isShortened,
-            needsCheck: block.needsNumberCheck || isShortened
+            needsCheck: block.needsCheck || isShortened
         )
     }
 

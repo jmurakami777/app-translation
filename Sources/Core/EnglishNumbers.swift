@@ -5,6 +5,8 @@ struct EnglishNumbers {
     let values: [Double]
     /// "12.28" can be December 28, so its parts are kept as well.
     let dateParts: [Double]
+    /// The two numbers of "12/28" or "28/12".
+    private let slashDates: [Set<Int>]
     let namesNoonOrMidnight: Bool
     private let capitalisedWords: Set<String>
 
@@ -16,6 +18,10 @@ struct EnglishNumbers {
         dateParts = Self.dottedPattern.matches(in: lowered)
             .flatMap(\.groups)
             .compactMap { part in part.flatMap { Double($0) } }
+
+        slashDates = Self.slashDatePattern.matches(in: lowered).map { match in
+            Set(match.groups.compactMap { part in part.flatMap { Int($0) } })
+        }
 
         let withoutDates = TextPattern.date.replacing(in: lowered) { match in
             match.groups.map { $0 ?? "" }.joined(separator: " ")
@@ -39,6 +45,11 @@ struct EnglishNumbers {
         !capitalisedWords.isDisjoint(with: Self.monthNames[month - 1])
     }
 
+    /// "December 28", "12/28" or "28/12"
+    func namesDate(month: Int, day: Int) -> Bool {
+        (namesMonth(month) && values.contains(Double(day))) || slashDates.contains([month, day])
+    }
+
     private static let units: [String: Double] = [
         "k": 1e3, "hundred": 1e2, "thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12,
     ]
@@ -56,6 +67,7 @@ struct EnglishNumbers {
     ]
     private static let wordPattern = TextPattern("([a-z]+)")
     private static let dottedPattern = TextPattern("(?<![0-9.,])([0-9]{4}|[0-9]{1,2})\\.([0-9]{1,2})(?![0-9.])")
+    private static let slashDatePattern = TextPattern("(?<![0-9.,/])([0-9]{1,2})/([0-9]{1,2})(?![0-9/])")
     private static let unitNames = "hundred|thousand|million|billion|trillion"
     private static let numberPattern = TextPattern(
         "(\(KoreanNumberSpelling.number))((?:[\\s-]*(?:\(unitNames)|k)\\b)*)"
