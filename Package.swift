@@ -13,6 +13,7 @@ let package = Package(
             path: "Tests",
             exclude: [
                 "PipelineTests.swift", "ForeignScreenTests.swift", "LanguageDetectorTests.swift", "RecognizerTests.swift",
+                "RetryTests.swift",
             ]
         ),
     ]

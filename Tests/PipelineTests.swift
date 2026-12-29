@@ -173,15 +173,18 @@ final class PipelineTests: XCTestCase {
 
     func testEveryErrorHasAMessage() {
         let perLanguage = SourceLanguage.allCases.flatMap { language -> [KoLensError] in
-            [.languagePackMissing(language), .languageNotSupported(language)]
+            [
+                .languagePackMissing(language, reason: "x"), .translationRefused(language, reason: "x"),
+                .languageNotSupported(language),
+            ]
         }
         let all: [KoLensError] = [
             .unreadableImage, .readingFailed, .nothingToTranslate, .translationFailed,
         ] + perLanguage
         XCTAssertEqual(Set(all.compactMap(\.errorDescription)).count, all.count)
         XCTAssertEqual(
-            KoLensError.languagePackMissing(.japanese).errorDescription,
-            "The Japanese language pack is not downloaded. Open KoLens and tap Download."
+            KoLensError.languagePackMissing(.japanese, reason: "notInstalled").errorDescription,
+            "iOS cannot find the Japanese language pack. If KoLens shows a Download button for it, tap it. (notInstalled)"
         )
     }
 

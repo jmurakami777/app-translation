@@ -37,6 +37,8 @@ With a free Apple ID the app stops after 7 days. To renew it, repeat step 3 with
 
 If Quick Look does not suit you, use **Open Screen in KoLens** in place of the last two actions.
 
+Sometimes iOS does not translate while KoLens is in the background, although the language is downloaded. KoLens then comes to the front and translates there; the picture opens as usual. Swipe back to the other app afterwards.
+
 If something fails, note the step and the exact message.
 
 ## Without the app

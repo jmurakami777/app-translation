@@ -21,13 +21,28 @@ extension SourceLanguage {
 struct AppleTextTranslator: TextTranslating {
     func translate(_ texts: [String], from language: SourceLanguage) async throws -> [String?] {
         guard !texts.isEmpty else { return [] }
-        switch await language.translationStatus() {
-        case .installed: break
-        case .supported: throw KoLensError.languagePackMissing(language)
-        case .unsupported: throw KoLensError.languageNotSupported(language)
-        @unknown default: throw KoLensError.languageNotSupported(language)
+        // The status is no reason to give up: in the background it can be wrong. It only explains a failure.
+        do {
+            return try await answers(to: texts, from: language)
+        } catch let error where !(error is CancellationError) {
+            throw Self.failure(error, status: await language.translationStatus(), language: language)
         }
+    }
 
+    /// What iOS said goes into the message, because the log of the iPhone cannot be read from the PC.
+    static func failure(
+        _ error: any Error, status: LanguageAvailability.Status, language: SourceLanguage
+    ) -> KoLensError {
+        let reason = String(String(describing: error).prefix(120))
+        return switch status {
+        case .installed: .translationRefused(language, reason: reason)
+        case .supported: .languagePackMissing(language, reason: reason)
+        case .unsupported: .languageNotSupported(language)
+        @unknown default: .translationRefused(language, reason: reason)
+        }
+    }
+
+    private func answers(to texts: [String], from language: SourceLanguage) async throws -> [String?] {
         let session = TranslationSession(
             installedSource: language.nameInTranslation, target: SourceLanguage.english
         )
